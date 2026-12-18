@@ -6,7 +6,7 @@ An AI invoice pipeline in C#/.NET: read PDF/image invoices, extract the data wit
 Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past decisions: `docs/decisions.md`.
 
 ## Current state (2026-12-18)
-- PRs #1 to #4 merged (review workflow, Core + extractor, review fixes, `@claude apply`). Branch `docs/coding-guidelines` adds coding guidelines.
+- PRs #1 to #4 merged (review workflow, Core + extractor, review fixes, `@claude apply`). PR #5 adds coding guidelines, PR #6 a CI build workflow.
 - Coding rules: `docs/coding-guidelines.md` (rule IDs cited in reviews), summary in `AGENTS.md`, severities in `.github/review-rubric.md`. `.editorconfig` and `Directory.Build.props` (warnings as errors, code style enforced in build).
 - Layout: `src/InvoiceGuard.Core`, `src/InvoiceGuard.Cli`, `tests/InvoiceGuard.Core.Tests` (xUnit).
 - Core has: `Models.cs`, `InvoiceGuardOptions`, `AI/IModelClient` + `AnthropicModelClient` (SDK 13.22.0, beta endpoint for server-side refusal fallback), `AI/GuardedModelCaller` (cost cap check, cost estimate, audit row per call), `Cost/` (InvoiceRun, CostCalculator), `Audit/SqliteAuditLog`, `InvoiceExtractor` (structured outputs, untrusted-content prompt, `suspicious_text` field, optional `correctionHint` for the one re-extraction).
@@ -26,4 +26,4 @@ Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past d
 - Effort for extraction is `medium` (the Opus 5.5 default). Tune on the eval set.
 - Decide the verifier's model: same model with a different prompt, or a second model for independence. Measure on the eval set.
 - Set a monthly spend limit on the Anthropic Console workspace before any CI workflow calls Claude.
-- No CI job runs `dotnet build`, `dotnet test` and `dotnet format --verify-no-changes` yet; the guidelines rely on them locally. Worth a small `ci/build` workflow.
+- PR #6 adds `build.yml` (build, test, format on every PR). Until it merges nothing checks them in CI; after, make the `build` check required on `main`.
