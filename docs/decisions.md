@@ -14,3 +14,9 @@ Switched from Ollama/OpenCode and Gemini to Claude only. PR reviews run with `an
 - A failed audit write fails closed: the paid-for response is kept, but the invoice is escalated because the call isn't on record.
 - Mixed currencies are a deterministic verifier check (Error -> escalate), not an extraction failure, so the extraction still reports what the document shows.
 - The verifier's hint is escaped before it goes into the re-extraction prompt, because it can quote invoice text.
+
+## 2026-12-18: Coding guidelines
+- Detailed rules live in `docs/coding-guidelines.md` with IDs (STY-1, ERR-4, ...) so review findings can cite them. `AGENTS.md` keeps only a short summary, because it is loaded into every Claude session and every CI run.
+- The review rubric maps guideline IDs to severities, so the review workflow picks the guidelines up without a workflow change (a changed `claude-review.yml` would skip the review on its own PR).
+- What tools can enforce is enforced by tools, not reviewers: `.editorconfig` + `dotnet format`, and `Directory.Build.props` with `TreatWarningsAsErrors` and `EnforceCodeStyleInBuild`.
+- `ConfigureAwait(false)` is not required: no host has a synchronization context.
