@@ -7,7 +7,8 @@ using InvoiceGuard.Core.Cost;
 using Microsoft.Extensions.Configuration;
 
 // Local runner: extracts every invoice in a file or folder and prints the result as JSON.
-// Credentials: `ant auth login` or ANTHROPIC_API_KEY (read by the SDK, never by this program).
+// Credentials are read by the provider's SDK, never by this program: GEMINI_API_KEY for "gemini",
+// `ant auth login` or ANTHROPIC_API_KEY for "anthropic".
 // Config: appsettings.json, overridable with INVOICEGUARD__* environment variables.
 
 if (args.Length != 2 || args[0] != "extract")
@@ -31,7 +32,13 @@ var files = Directory.Exists(args[1])
     ? Directory.EnumerateFiles(args[1]).Where(InvoiceDocument.IsSupported).Order().ToList()
     : [args[1]];
 
-var caller = new GuardedModelCaller(new AnthropicModelClient(), new SqliteAuditLog($"Data Source={auditPath}"), options);
+IModelClient modelClient = options.Provider switch
+{
+    "gemini" => new GeminiModelClient(),
+    "anthropic" => new AnthropicModelClient(),
+    _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
+};
+var caller = new GuardedModelCaller(modelClient, new SqliteAuditLog($"Data Source={auditPath}"), options);
 var extractor = new InvoiceExtractor(caller, options);
 var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 

@@ -34,3 +34,5 @@ GitHub only allows inline comments on changed lines, so a finding on an unchange
 
 ## 2026-12-18: Runtime model provider
 Arren chose Gemini's free tier for the product's runtime calls, because this is a PoC. Dev tooling (Claude Code, PR reviews) stays Claude. Both providers stay behind `IModelClient`, picked by config. Free-tier terms let Google use prompts and files to improve products and let human reviewers read them, so only synthetic invoices go through it.
+- `GeminiModelClient` maps only a normal stop to complete; a blocked prompt, safety or any other finish reason becomes `refusal`, so it escalates. Effort maps to Gemini thinking levels (xhigh and max become high, since Flash accepts low/medium/high). Thinking tokens count as output.
+- Gemini pricing in config is the paid-tier list price from 2027-01-01 ($1.50 / $7.50 per MTok), even on the free tier, so the per-invoice cost cap still works as a guardrail and the audit shows what the run would cost.

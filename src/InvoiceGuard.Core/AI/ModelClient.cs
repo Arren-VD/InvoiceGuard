@@ -3,7 +3,8 @@ using System.Text.Json;
 namespace InvoiceGuard.Core.AI;
 
 /// <summary>
-/// The one seam between InvoiceGuard and Claude. The real implementation is <see cref="AnthropicModelClient"/>;
+/// The one seam between InvoiceGuard and a model API. The implementations are <see cref="AnthropicModelClient"/> and
+/// <see cref="GeminiModelClient"/>, picked by config <c>Provider</c>;
 /// unit tests use a fake, so they never call the API.
 /// </summary>
 public interface IModelClient
@@ -31,7 +32,7 @@ public sealed record ModelResponse(
 
 public sealed record TokenUsage(long InputTokens, long OutputTokens, long CacheCreationInputTokens, long CacheReadInputTokens);
 
-/// <summary>An invoice file as Claude receives it.</summary>
+/// <summary>An invoice file as the model receives it.</summary>
 public sealed record InvoiceDocument(string FileName, string MediaType, byte[] Content)
 {
     private static readonly Dictionary<string, string> MediaTypesByExtension = new(StringComparer.OrdinalIgnoreCase)
