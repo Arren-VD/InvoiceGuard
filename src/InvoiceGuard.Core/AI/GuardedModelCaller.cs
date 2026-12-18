@@ -15,6 +15,11 @@ public enum CallStatus
     Truncated,
     /// <summary>The API call failed after the SDK's own retries.</summary>
     ApiError,
+    /// <summary>
+    /// The model answered, but its audit row could not be written. Fails closed: the response is kept on the
+    /// result (it was paid for), but the invoice must be escalated because the call is not on record.
+    /// </summary>
+    AuditFailed,
 }
 
 public sealed record CallResult(CallStatus Status, ModelResponse? Response, string? Error);
@@ -41,11 +46,14 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            await audit.RecordModelCallAsync(new ModelCallAudit(
+            var apiError = $"{ex.GetType().Name}: {ex.Message}";
+            var auditError = await TryAuditAsync(new ModelCallAudit(
                 _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
                 0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: $"api_error: {ex.GetType().Name}"),
                 cancellationToken);
-            return new CallResult(CallStatus.ApiError, null, $"{ex.GetType().Name}: {ex.Message}");
+            // Report the API error first; an audit failure on top of it must not hide it.
+            return new CallResult(CallStatus.ApiError, null,
+                auditError is null ? apiError : $"{apiError} (also: {auditError})");
         }
 
         var cost = CostCalculator.EstimateUsd(response.Model, response.Usage, options.Pricing);
@@ -58,11 +66,13 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
             _ => CallStatus.Completed,
         };
 
-        await audit.RecordModelCallAsync(new ModelCallAudit(
+        var auditFailure = await TryAuditAsync(new ModelCallAudit(
             _clock.GetUtcNow(), run.RunId, agent, request.Model, response.Model,
             response.Usage.InputTokens, response.Usage.OutputTokens,
             response.Usage.CacheCreationInputTokens, response.Usage.CacheReadInputTokens,
             response.LatencyMs, cost, Outcome: response.StopReason), cancellationToken);
+        if (auditFailure is not null)
+            return new CallResult(CallStatus.AuditFailed, response, auditFailure);
 
         var error = status switch
         {
@@ -71,5 +81,19 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
             _ => null,
         };
         return new CallResult(status, response, error);
+    }
+
+    /// <summary>Writes the audit row. Returns null on success, or a description of the failure.</summary>
+    private async Task<string?> TryAuditAsync(ModelCallAudit entry, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await audit.RecordModelCallAsync(entry, cancellationToken);
+            return null;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return $"Audit log write failed ({ex.GetType().Name}: {ex.Message}); the call is not on record.";
+        }
     }
 }
