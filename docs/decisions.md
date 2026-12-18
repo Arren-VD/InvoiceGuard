@@ -23,3 +23,14 @@ Switched from Ollama/OpenCode and Gemini to Claude only. PR reviews run with `an
 
 ## 2026-12-18: Review findings outside the diff
 GitHub only allows inline comments on changed lines, so a finding on an unchanged line ended up only in the review summary, where `@claude apply` couldn't reach it. The review now posts each such finding as its own top-level comment starting with a severity tag, and a top-level `@claude apply` picks those up too. They can't be auto-resolved like threads; add text after `@claude apply` to narrow which findings to fix.
+
+## 2026-12-18: Verifier design
+- Plain-code checks first (required fields, currencies, arithmetic), then one model call that compares the extracted JSON with the document. Arithmetic is code, not the model: the model is told not to check sums.
+- The extracted JSON goes to the model as escaped text inside `<extracted_invoice>`, because it can quote invoice text.
+- A verifier call that is refused, truncated, unparsable, unaudited or of unknown cost adds an Error issue (`verification`), so the invoice is escalated. Its findings are kept when the call was paid for.
+- Line totals are read as net amounts. An invoice with gross line totals fails the subtotal check and is escalated, which fails closed.
+- Arithmetic tolerance is config (`AmountTolerance`); the VAT check allows it once per line because documents may round VAT per line.
+- Verifier uses the same model as the extractor for now; measure a second model on the eval set later.
+
+## 2026-12-18: Runtime model provider
+Arren chose Gemini's free tier for the product's runtime calls, because this is a PoC. Dev tooling (Claude Code, PR reviews) stays Claude. Both providers stay behind `IModelClient`, picked by config. Free-tier terms let Google use prompts and files to improve products and let human reviewers read them, so only synthetic invoices go through it.

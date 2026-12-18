@@ -122,4 +122,55 @@ public class InvoiceGuardOptionsTests
         var o = TestOptions.Valid(); o.Model = "TEST-MODEL";
         o.Validate();
     }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_NonPositiveVerifierMaxTokens_ThrowsNamingVerifierSection(int tokens)
+    {
+        var o = TestOptions.Valid(); o.Verifier.MaxTokens = tokens;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Verifier:MaxTokens", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("ultra")]
+    public void Validate_UnknownVerifierEffort_ThrowsNamingVerifierSection(string effort)
+    {
+        var o = TestOptions.Valid(); o.Verifier.Effort = effort;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Verifier:Effort", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_BadExtractorMaxTokens_NamesExtractorSection()
+    {
+        var o = TestOptions.Valid(); o.Extractor.MaxTokens = 0;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Extractor:MaxTokens", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_BadExtractorEffort_NamesExtractorSection()
+    {
+        var o = TestOptions.Valid(); o.Extractor.Effort = "ultra";
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Extractor:Effort", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_NegativeAmountTolerance_ThrowsNamingAmountTolerance()
+    {
+        var o = TestOptions.Valid(); o.AmountTolerance = -0.01m;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("AmountTolerance", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_ZeroAmountTolerance_DoesNotThrow()
+    {
+        var o = TestOptions.Valid(); o.AmountTolerance = 0m;
+        o.Validate();
+    }
 }
