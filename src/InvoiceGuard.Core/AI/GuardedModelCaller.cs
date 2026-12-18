@@ -20,6 +20,12 @@ public enum CallStatus
     /// result (it was paid for), but the invoice must be escalated because the call is not on record.
     /// </summary>
     AuditFailed,
+    /// <summary>
+    /// The model answered, but the call's cost could not be estimated (for example a pricing error). Fails
+    /// closed like <see cref="AuditFailed"/>: the response is kept, the audit row is still written, the invoice
+    /// must be escalated, and the run makes no further calls because its spend is unknown.
+    /// </summary>
+    CostUnknown,
 }
 
 public sealed record CallResult(CallStatus Status, ModelResponse? Response, string? Error);
@@ -36,8 +42,9 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
     public async Task<CallResult> CallAsync(InvoiceRun run, string agent, ModelRequest request, CancellationToken cancellationToken = default)
     {
         if (run.IsOverCap)
-            return new CallResult(CallStatus.SkippedCostCap, null,
-                $"Cost cap of {run.MaxCostUsd} USD reached ({run.SpentUsd} USD spent); not calling the model.");
+            return new CallResult(CallStatus.SkippedCostCap, null, run.IsCostUnknown
+                ? "An earlier call's cost could not be estimated, so this invoice's spend is unknown; not calling the model."
+                : $"Cost cap of {run.MaxCostUsd} USD reached ({run.SpentUsd} USD spent); not calling the model.");
 
         ModelResponse response;
         try
@@ -56,8 +63,21 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
                 auditError is null ? apiError : $"{apiError} (also: {auditError})");
         }
 
-        var cost = CostCalculator.EstimateUsd(response.Model, response.Usage, options.Pricing);
-        run.AddCost(cost);
+        // The call is already paid for: a pricing problem must not skip the audit row below.
+        decimal cost;
+        string? costError = null;
+        try
+        {
+            cost = CostCalculator.EstimateUsd(response.Model, response.Usage, options.Pricing);
+            run.AddCost(cost);
+        }
+        catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or OverflowException)
+        {
+            cost = 0m;
+            costError = $"Could not estimate the cost of this call ({ex.GetType().Name}: {ex.Message}); " +
+                        "the invoice's spend is unknown, so no further calls are made.";
+            run.MarkCostUnknown();
+        }
 
         var status = response.StopReason switch
         {
@@ -70,9 +90,14 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
             _clock.GetUtcNow(), run.RunId, agent, request.Model, response.Model,
             response.Usage.InputTokens, response.Usage.OutputTokens,
             response.Usage.CacheCreationInputTokens, response.Usage.CacheReadInputTokens,
-            response.LatencyMs, cost, Outcome: response.StopReason), cancellationToken);
+            response.LatencyMs, cost,
+            Outcome: costError is null ? response.StopReason : $"cost_error: {response.StopReason}"),
+            cancellationToken);
         if (auditFailure is not null)
-            return new CallResult(CallStatus.AuditFailed, response, auditFailure);
+            return new CallResult(CallStatus.AuditFailed, response,
+                costError is null ? auditFailure : $"{auditFailure} (also: {costError})");
+        if (costError is not null)
+            return new CallResult(CallStatus.CostUnknown, response, costError);
 
         var error = status switch
         {

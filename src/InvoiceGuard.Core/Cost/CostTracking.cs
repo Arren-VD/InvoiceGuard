@@ -13,7 +13,15 @@ public sealed class InvoiceRun(string runId, decimal maxCostUsd)
     public decimal SpentUsd { get; private set; }
 
     /// <summary>True once spend has reached the cap. The invoice must then be escalated, not retried.</summary>
-    public bool IsOverCap => SpentUsd >= MaxCostUsd;
+    public bool IsOverCap => IsCostUnknown || SpentUsd >= MaxCostUsd;
+
+    /// <summary>
+    /// True when a call's cost could not be estimated. The real spend is unknown, so the run counts as over
+    /// its cap: no further calls, and the invoice is escalated.
+    /// </summary>
+    public bool IsCostUnknown { get; private set; }
+
+    public void MarkCostUnknown() => IsCostUnknown = true;
 
     public static InvoiceRun Start(InvoiceGuardOptions options) =>
         new(Guid.NewGuid().ToString("N"), options.MaxCostPerInvoiceUsd);

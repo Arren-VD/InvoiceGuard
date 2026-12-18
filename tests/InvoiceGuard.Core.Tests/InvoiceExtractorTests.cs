@@ -441,6 +441,57 @@ public class InvoiceExtractorTests
         Assert.Equal(ExtractionStatus.Failed, r.Status);
     }
 
+    private static async Task<(ExtractionResult Result, InMemoryAuditLog Audit)> ExtractWithBrokenPricing(string? text, string stop = "end_turn")
+    {
+        var options = TestOptions.Valid();
+        options.Pricing.Clear();
+        var audit = new InMemoryAuditLog();
+        var caller = new GuardedModelCaller(FakeModelClient.ReturningText(text, stop), audit, options);
+        var r = await new InvoiceExtractor(caller, options).ExtractAsync(new InvoiceRun("r", 1m), Doc);
+        return (r, audit);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_CostUnknownWithValidJson_FailsButKeepsInvoiceAndMentionsCost()
+    {
+        var (r, _) = await ExtractWithBrokenPricing(FullJson);
+
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Equal("INV-001", r.Invoice!.InvoiceNumber);
+        Assert.Contains("cost", r.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No model pricing configured", r.Error);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_CostUnknownWithInvalidJson_HasNoInvoiceAndBothMessages()
+    {
+        var (r, _) = await ExtractWithBrokenPricing("not json");
+
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Null(r.Invoice);
+        Assert.Contains("No model pricing configured", r.Error);
+        Assert.Contains("did not match the invoice schema", r.Error);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_CostUnknown_WritesOneAuditRow()
+    {
+        var (_, audit) = await ExtractWithBrokenPricing(FullJson);
+        Assert.Equal("cost_error: end_turn", Assert.Single(audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_RunAlreadyCostUnknown_ReturnsCostCapReachedWithoutCallingModel()
+    {
+        var (ex, client, run) = Setup(FakeModelClient.ReturningText(FullJson));
+        run.MarkCostUnknown();
+
+        var r = await ex.ExtractAsync(run, Doc);
+
+        Assert.Equal(ExtractionStatus.CostCapReached, r.Status);
+        Assert.Empty(client.Requests);
+    }
+
     [Theory]
     [InlineData("a & b", "a &amp; b")]
     [InlineData("<tag>", "&lt;tag&gt;")]
