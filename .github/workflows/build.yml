@@ -1,0 +1,43 @@
+name: Build and test
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# A new push cancels the run still going on the old commit.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DOTNET_NOLOGO: true
+      DOTNET_CLI_TELEMETRY_OPTOUT: true
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Restore
+        run: dotnet restore InvoiceGuard.sln
+
+      - name: Build
+        run: dotnet build InvoiceGuard.sln --no-restore --configuration Release
+
+      # Unit tests only: live tests skip unless INVOICEGUARD_LIVE_TESTS=1, which is never set here.
+      - name: Test
+        run: dotnet test InvoiceGuard.sln --no-build --configuration Release --logger "console;verbosity=normal"
+
+      - name: Check formatting
+        run: dotnet format InvoiceGuard.sln --no-restore --verify-no-changes
