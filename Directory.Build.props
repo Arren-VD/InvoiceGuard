@@ -1,0 +1,9 @@
+<Project>
+  <!-- Shared build settings for every project. See docs/coding-guidelines.md (DEP-3, TYP-1). -->
+  <PropertyGroup>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnforceCodeStyleInBuild>true</EnforceCodeStyleInBuild>
+  </PropertyGroup>
+</Project>
