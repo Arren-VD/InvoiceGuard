@@ -1,8 +1,9 @@
 name: Claude apply fix
 
 # Reply "@claude apply" to a Claude review finding (inline comment on Files changed) to get a fix PR for it.
-# A PR conversation comment that starts with "@claude apply" applies every Claude review finding on that PR;
-# any text after the phrase is passed on as extra instructions.
+# A PR conversation comment that starts with "@claude apply" applies every Claude review finding on that PR:
+# the inline ones, and the top-level ones the review posts for lines outside the diff (they start with a
+# severity tag such as "[Major]"). Any text after the phrase is passed on as extra instructions.
 #
 # No concurrency group: each run works on its own branch (claude/fix-pr<N>-<run id>), so two requests can run
 # side by side, and an unrelated comment can never cancel a queued request.
@@ -71,6 +72,11 @@ jobs:
             findings=$(gh api --paginate "repos/$REPO/pulls/$PR/comments" \
               --jq '.[] | select(.user.login == "claude[bot]" and .in_reply_to_id == null)
                     | "---\nFile: \(.path) line \(.line // .original_line)\n\(.body)\n"')
+            # Findings on lines outside the diff can't be inline, so the review posts them as top-level comments.
+            outside=$(gh api --paginate "repos/$REPO/issues/$PR/comments" \
+              --jq '.[] | select(.user.login == "claude[bot]" and (.body | test("^\\[(Critical|Major|Minor|Suggestion)\\]")))
+                    | "---\n\(.body)\n"')
+            findings=$(printf '%s\n%s' "$findings" "$outside" | sed '/./,$!d')
           fi
           if [ -z "$findings" ]; then echo "::error::No Claude review finding found to apply." >&2; exit 1; fi
 
