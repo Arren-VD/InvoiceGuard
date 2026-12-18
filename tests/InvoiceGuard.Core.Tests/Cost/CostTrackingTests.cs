@@ -33,6 +33,37 @@ public class CostTrackingTests
     }
 
     [Fact]
+    public void IsCostUnknown_NewRun_IsFalse() => Assert.False(new InvoiceRun("r", 1m).IsCostUnknown);
+
+    [Fact]
+    public void IsOverCap_CostUnknownWithZeroSpent_IsTrue()
+    {
+        var run = new InvoiceRun("r", 1m);
+        run.MarkCostUnknown();
+        Assert.True(run.IsCostUnknown);
+        Assert.True(run.IsOverCap);
+        Assert.Equal(0m, run.SpentUsd);
+    }
+
+    [Fact]
+    public void MarkCostUnknown_CalledTwice_StaysUnknown()
+    {
+        var run = new InvoiceRun("r", 1m);
+        run.MarkCostUnknown();
+        run.MarkCostUnknown();
+        Assert.True(run.IsCostUnknown);
+    }
+
+    [Fact]
+    public void AddCost_AfterMarkCostUnknown_StillAccumulates()
+    {
+        var run = new InvoiceRun("r", 1m);
+        run.MarkCostUnknown();
+        run.AddCost(0.25m);
+        Assert.Equal(0.25m, run.SpentUsd);
+    }
+
+    [Fact]
     public void AddCost_Negative_Throws()
     {
         var run = new InvoiceRun("r", 1m);

@@ -28,6 +28,12 @@ public sealed class InvoiceGuardOptions
                 $"Config 'Extractor:Effort' must be one of: {string.Join(", ", ModelCallSettings.AllowedEfforts)}.");
         if (!Pricing.ContainsKey(Model))
             throw new InvalidOperationException($"Config 'Pricing' has no entry for model '{Model}'.");
+        foreach (var (model, price) in Pricing)
+        {
+            if (price is null || price.InputPerMTok < 0 || price.OutputPerMTok < 0
+                || price.CacheWritePerMTok < 0 || price.CacheReadPerMTok < 0)
+                throw new InvalidOperationException($"Config 'Pricing:{model}' must have prices of 0 or more.");
+        }
     }
 }
 

@@ -128,7 +128,7 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
 
         if (call.Status == CallStatus.SkippedCostCap)
             return ExtractionResult.Fail(ExtractionStatus.CostCapReached, call.Error!);
-        if (call.Status is not (CallStatus.Completed or CallStatus.AuditFailed))
+        if (call.Status is not (CallStatus.Completed or CallStatus.AuditFailed or CallStatus.CostUnknown))
             return ExtractionResult.Fail(ExtractionStatus.Failed, call.Error!);
 
         ExtractionResult parsed;
@@ -142,8 +142,8 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
         }
 
         // The answer was paid for, so keep what was extracted, but fail closed: a call that isn't in the
-        // audit log must not lead to an approval.
-        if (call.Status == CallStatus.AuditFailed)
+        // audit log, or whose cost is unknown, must not lead to an approval.
+        if (call.Status is CallStatus.AuditFailed or CallStatus.CostUnknown)
             return parsed with
             {
                 Status = ExtractionStatus.Failed,

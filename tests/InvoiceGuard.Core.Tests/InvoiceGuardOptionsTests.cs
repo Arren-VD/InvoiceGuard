@@ -63,6 +63,59 @@ public class InvoiceGuardOptionsTests
         Assert.Throws<InvalidOperationException>(o.Validate);
     }
 
+    [Theory]
+    [InlineData(-1, 0, 0, 0)]
+    [InlineData(0, -1, 0, 0)]
+    [InlineData(0, 0, -1, 0)]
+    [InlineData(0, 0, 0, -0.01)]
+    public void Validate_NegativePriceOnConfiguredModel_ThrowsNamingPricingEntry(double input, double output, double write, double read)
+    {
+        var o = TestOptions.Valid();
+        o.Pricing[TestOptions.Model] = new ModelPricing
+        {
+            InputPerMTok = (decimal)input,
+            OutputPerMTok = (decimal)output,
+            CacheWritePerMTok = (decimal)write,
+            CacheReadPerMTok = (decimal)read,
+        };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Pricing:test-model", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_NegativePriceOnOtherModel_ThrowsNamingThatModel()
+    {
+        var o = TestOptions.Valid();
+        o.Pricing["big-model"] = new ModelPricing { InputPerMTok = -5m };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Pricing:big-model", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_NullPricingEntry_ThrowsNamingEntry()
+    {
+        var o = TestOptions.Valid();
+        o.Pricing["big-model"] = null!;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Pricing:big-model", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_NullPricingEntryForConfiguredModel_Throws()
+    {
+        var o = TestOptions.Valid();
+        o.Pricing[TestOptions.Model] = null!;
+        Assert.Throws<InvalidOperationException>(o.Validate);
+    }
+
+    [Fact]
+    public void Validate_ZeroPrices_DoesNotThrow()
+    {
+        var o = TestOptions.Valid();
+        o.Pricing[TestOptions.Model] = new ModelPricing();
+        o.Validate();
+    }
+
     [Fact]
     public void Validate_PricingKeyDifferentCase_DoesNotThrow()
     {

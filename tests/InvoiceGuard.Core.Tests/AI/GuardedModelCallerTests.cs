@@ -213,4 +213,196 @@ public class GuardedModelCallerTests
             CallerWith(FakeModelClient.Throwing(new HttpRequestException("boom")), log)
                 .CallAsync(new InvoiceRun("r", 1m), "extractor", Request()));
     }
+
+    private static readonly TokenUsage InputOnly = new(1000, 0, 0, 0);
+
+    private static ModelPricing Pricing(decimal input) =>
+        new() { InputPerMTok = input, OutputPerMTok = 1m, CacheWritePerMTok = 1m, CacheReadPerMTok = 1m };
+
+    private static InvoiceGuardOptions OptionsWith(Action<Dictionary<string, ModelPricing>> change)
+    {
+        var o = TestOptions.Valid();
+        change(o.Pricing);
+        return o;
+    }
+
+    private static GuardedModelCaller CallerWith(IModelClient c, IAuditLog log, InvoiceGuardOptions o) => new(c, log, o);
+
+    public static TheoryData<string, InvoiceGuardOptions> CostErrorCases() => new()
+    {
+        { "empty pricing", OptionsWith(p => p.Clear()) },
+        { "negative price for requested model", OptionsWith(p => p["test-model"] = Pricing(-3m)) },
+        { "overflow", OptionsWith(p => p["test-model"] = Pricing(decimal.MaxValue)) },
+    };
+
+    [Theory]
+    [MemberData(nameof(CostErrorCases))]
+    public async Task CallAsync_CostEstimationFails_ReturnsCostUnknownWithResponseAndError(string name, InvoiceGuardOptions o)
+    {
+        _ = name;
+        var run = new InvoiceRun("r", 1m);
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{\"a\":1}", usage: InputOnly), _audit, o)
+            .CallAsync(run, "extractor", Request());
+
+        Assert.Equal(CallStatus.CostUnknown, result.Status);
+        Assert.Equal("{\"a\":1}", result.Response!.Text);
+        Assert.False(string.IsNullOrWhiteSpace(result.Error));
+    }
+
+    [Theory]
+    [MemberData(nameof(CostErrorCases))]
+    public async Task CallAsync_CostEstimationFails_WritesOneAuditRowWithZeroCostAndCostErrorOutcome(string name, InvoiceGuardOptions o)
+    {
+        _ = name;
+        await CallerWith(FakeModelClient.ReturningText("{}", usage: InputOnly), _audit, o)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal(0m, row.EstimatedCostUsd);
+        Assert.Equal("cost_error: end_turn", row.Outcome);
+        Assert.Equal(1000, row.InputTokens);
+    }
+
+    [Theory]
+    [MemberData(nameof(CostErrorCases))]
+    public async Task CallAsync_CostEstimationFails_MarksRunCostUnknownWithoutSpend(string name, InvoiceGuardOptions o)
+    {
+        _ = name;
+        var run = new InvoiceRun("r", 1m);
+
+        await CallerWith(FakeModelClient.ReturningText("{}", usage: InputOnly), _audit, o)
+            .CallAsync(run, "extractor", Request());
+
+        Assert.True(run.IsCostUnknown);
+        Assert.True(run.IsOverCap);
+        Assert.Equal(0m, run.SpentUsd);
+    }
+
+    [Fact]
+    public async Task CallAsync_NegativePriceOnServedModelOnly_ReturnsCostUnknown()
+    {
+        var o = OptionsWith(p => p["big-model"] = Pricing(-5m));
+        var run = new InvoiceRun("r", 1m);
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", model: "big-model", usage: InputOnly), _audit, o)
+            .CallAsync(run, "extractor", Request());
+
+        Assert.Equal(CallStatus.CostUnknown, result.Status);
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal("test-model", row.RequestedModel);
+        Assert.Equal("big-model", row.ServedModel);
+        Assert.True(run.IsCostUnknown);
+    }
+
+    [Fact]
+    public async Task CallAsync_NegativePriceOnRequestedModelOnlyButServedModelFine_Completes()
+    {
+        var o = OptionsWith(p => p["test-model"] = Pricing(-3m));
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", model: "big-model", usage: InputOnly), _audit, o)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.Completed, result.Status);
+    }
+
+    [Fact]
+    public async Task CallAsync_UnknownServedModelAndHighestRateNegative_ReturnsCostUnknown()
+    {
+        var o = OptionsWith(p =>
+        {
+            p["test-model"] = Pricing(-3m);
+            p["big-model"] = Pricing(-1m);
+        });
+        var run = new InvoiceRun("r", 1m);
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", model: "mystery", usage: InputOnly), _audit, o)
+            .CallAsync(run, "extractor", Request());
+
+        Assert.Equal(CallStatus.CostUnknown, result.Status);
+        Assert.True(run.IsCostUnknown);
+        Assert.Single(_audit.Entries);
+    }
+
+    [Theory]
+    [InlineData("refusal")]
+    [InlineData("max_tokens")]
+    public async Task CallAsync_CostErrorWithRefusalOrTruncation_ReturnsCostUnknownAndAuditsStopReason(string stop)
+    {
+        var o = OptionsWith(p => p.Clear());
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", stop, usage: InputOnly), _audit, o)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.CostUnknown, result.Status);
+        Assert.Equal($"cost_error: {stop}", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_AfterCostError_SkipsWithoutCallingClientOrAuditing()
+    {
+        var o = OptionsWith(p => p.Clear());
+        var client = FakeModelClient.ReturningText("{}", usage: InputOnly);
+        var caller = CallerWith(client, _audit, o);
+        var run = new InvoiceRun("r", 1m);
+        await caller.CallAsync(run, "extractor", Request());
+
+        var second = await caller.CallAsync(run, "extractor", Request());
+
+        Assert.Equal(CallStatus.SkippedCostCap, second.Status);
+        Assert.Single(client.Requests);
+        Assert.Single(_audit.Entries);
+    }
+
+    [Fact]
+    public async Task CallAsync_AfterCostError_ErrorSaysSpendUnknownNotCostCap()
+    {
+        var o = OptionsWith(p => p.Clear());
+        var caller = CallerWith(FakeModelClient.ReturningText("{}", usage: InputOnly), _audit, o);
+        var run = new InvoiceRun("r", 1m);
+        await caller.CallAsync(run, "extractor", Request());
+
+        var second = await caller.CallAsync(run, "extractor", Request());
+
+        Assert.Contains("unknown", second.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("Cost cap reached", second.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_OverCapWithoutCostError_StillSaysCostCapReached()
+    {
+        var run = new InvoiceRun("r", 1m);
+        run.AddCost(1m);
+
+        var result = await Caller(FakeModelClient.ReturningText("{}")).CallAsync(run, "extractor", Request());
+
+        Assert.Contains("Cost cap", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_CostErrorAndAuditWriteBothFail_ReturnsAuditFailedMentioningBoth()
+    {
+        var log = new ThrowingAuditLog(new InvalidOperationException("db locked"));
+        var run = new InvoiceRun("r", 1m);
+
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", usage: InputOnly), log, OptionsWith(p => p.Clear()))
+            .CallAsync(run, "extractor", Request());
+
+        Assert.Equal(CallStatus.AuditFailed, result.Status);
+        Assert.NotNull(result.Response);
+        Assert.Contains("db locked", result.Error);
+        Assert.Contains("cost", result.Error, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("No model pricing configured", result.Error);
+        Assert.Equal(1, log.Attempts);
+        Assert.True(run.IsCostUnknown);
+    }
+
+    [Fact]
+    public async Task CallAsync_CostErrorMessage_NamesExceptionType()
+    {
+        var result = await CallerWith(FakeModelClient.ReturningText("{}", usage: InputOnly), _audit, OptionsWith(p => p.Clear()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Contains(nameof(InvalidOperationException), result.Error);
+    }
 }
