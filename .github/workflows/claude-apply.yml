@@ -52,6 +52,12 @@ jobs:
           else
             target=$(jq -r .baseRefName <<<"$pr_json")
           fi
+          # Branch names can contain quotes, $ and parentheses. target is pasted into the tool allowlist and
+          # the prompt, so only accept plain names.
+          if ! [[ "$target" =~ ^[A-Za-z0-9._/-]+$ ]]; then
+            echo "::error::Branch name '$target' has characters this workflow does not accept." >&2
+            exit 1
+          fi
 
           # Only findings written by the Claude reviewer are applied, never another user's comment.
           if [ -n "$IN_REPLY_TO" ]; then
@@ -133,7 +139,8 @@ jobs:
 
       # Backstop for what the allowlist can't express: the pushed branch must not touch .github/.
       - name: Reject fix branches that change .github/
-        if: always()
+        # Only once the ctx step worked; otherwise there is no checkout or branch, and this would add a misleading error.
+        if: always() && steps.ctx.outcome == 'success'
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.ctx.outputs.target }}
