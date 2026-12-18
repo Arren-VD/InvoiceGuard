@@ -50,6 +50,12 @@ public sealed class SqliteAuditLog : IAuditLog
                 estimated_cost_usd    TEXT    NOT NULL,
                 outcome               TEXT    NOT NULL
             );
+
+            -- The audit log is append-only (DAT-4): the database itself refuses edits and deletes.
+            CREATE TRIGGER IF NOT EXISTS model_calls_no_update BEFORE UPDATE ON model_calls
+            BEGIN SELECT RAISE(ABORT, 'model_calls is append-only'); END;
+            CREATE TRIGGER IF NOT EXISTS model_calls_no_delete BEFORE DELETE ON model_calls
+            BEGIN SELECT RAISE(ABORT, 'model_calls is append-only'); END;
             """;
         command.ExecuteNonQuery();
     }

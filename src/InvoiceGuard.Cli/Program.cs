@@ -35,14 +35,29 @@ var caller = new GuardedModelCaller(new AnthropicModelClient(), new SqliteAuditL
 var extractor = new InvoiceExtractor(caller, options);
 var json = new JsonSerializerOptions { WriteIndented = true, Converters = { new JsonStringEnumConverter() } };
 
+// Ctrl+C stops the batch cleanly: the call in flight is cancelled and no further files are started.
+using var cts = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    cts.Cancel();
+};
+var cancellationToken = cts.Token;
+
 var exitCode = 0;
 foreach (var file in files)
 {
+    if (cancellationToken.IsCancellationRequested)
+    {
+        Console.Error.WriteLine("Cancelled; remaining files were not processed.");
+        return 130;
+    }
+
     var run = InvoiceRun.Start(options);
     InvoiceDocument document;
     try
     {
-        document = await InvoiceDocument.FromFileAsync(file);
+        document = await InvoiceDocument.FromFileAsync(file, cancellationToken);
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
     {
@@ -52,7 +67,23 @@ foreach (var file in files)
         continue;
     }
 
-    var result = await extractor.ExtractAsync(run, document);
+    ExtractionResult result;
+    try
+    {
+        result = await extractor.ExtractAsync(run, document, cancellationToken: cancellationToken);
+    }
+    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+    {
+        Console.Error.WriteLine($"Cancelled while processing {Path.GetFileName(file)}; remaining files were not processed.");
+        return 130;
+    }
+    catch (Exception ex) when (ex is not OperationCanceledException)
+    {
+        // Per-invoice boundary (ERR-5): an unexpected error fails this invoice, not the rest of the batch.
+        Console.Error.WriteLine($"Failed {Path.GetFileName(file)}: {ex.GetType().Name}: {ex.Message}");
+        exitCode = 1;
+        continue;
+    }
     if (result.Status != ExtractionStatus.Succeeded) exitCode = 1;
 
     Console.WriteLine(JsonSerializer.Serialize(new { file = Path.GetFileName(file), run.RunId, costUsd = run.SpentUsd, result }, json));

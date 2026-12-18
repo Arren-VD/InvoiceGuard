@@ -11,8 +11,8 @@ Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past d
 - Layout: `src/InvoiceGuard.Core`, `src/InvoiceGuard.Cli`, `tests/InvoiceGuard.Core.Tests` (xUnit).
 - Core has: `Models.cs`, `InvoiceGuardOptions`, `AI/IModelClient` + `AnthropicModelClient` (SDK 13.22.0, beta endpoint for server-side refusal fallback), `AI/GuardedModelCaller` (cost cap check, cost estimate, audit row per call), `Cost/` (InvoiceRun, CostCalculator), `Audit/SqliteAuditLog`, `InvoiceExtractor` (structured outputs, untrusted-content prompt, `suspicious_text` field, optional `correctionHint` for the one re-extraction).
 - CLI: `dotnet run --project src/InvoiceGuard.Cli -- extract <file-or-folder>`; config in `src/InvoiceGuard.Cli/appsettings.json`.
-- `dotnet build` clean (0 warnings, now enforced), `dotnet test` 185/185 passing (fake model client, no API calls).
-- Audit write failure and cost-estimate failure both fail closed (`CallStatus.AuditFailed` / `CostUnknown` -> extraction `Failed`; a cost-unknown run makes no more calls). Pricing must be >= 0 (validated). `Verification/DeterministicChecks.CurrencyConsistency` exists but nothing calls it until the verifier is built.
+- `dotnet build` clean (0 warnings, now enforced), `dotnet test` 191/191 passing (fake model client, no API calls).
+- Audit write failure and cost-estimate failure both fail closed (`CallStatus.AuditFailed` / `CostUnknown` -> extraction `Failed`; a cost-unknown run makes no more calls). Pricing must be >= 0 (validated). The audit table rejects UPDATE/DELETE via triggers; the CLI isolates per-file errors and handles Ctrl+C. `Verification/DeterministicChecks.CurrencyConsistency` exists but nothing calls it until the verifier is built.
 - Nothing has called the live API yet. It needs `ant auth login` or `ANTHROPIC_API_KEY` on a Console account with a spend limit.
 
 ## Next up
