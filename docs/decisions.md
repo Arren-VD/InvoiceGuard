@@ -20,3 +20,6 @@ Switched from Ollama/OpenCode and Gemini to Claude only. PR reviews run with `an
 - The review rubric maps guideline IDs to severities, so the review workflow picks the guidelines up without a workflow change (a changed `claude-review.yml` would skip the review on its own PR).
 - What tools can enforce is enforced by tools, not reviewers: `.editorconfig` + `dotnet format`, and `Directory.Build.props` with `TreatWarningsAsErrors` and `EnforceCodeStyleInBuild`.
 - `ConfigureAwait(false)` is not required: no host has a synchronization context.
+
+## 2026-12-18: Review findings outside the diff
+GitHub only allows inline comments on changed lines, so a finding on an unchanged line ended up only in the review summary, where `@claude apply` couldn't reach it. The review now posts each such finding as its own top-level comment starting with a severity tag, and a top-level `@claude apply` picks those up too. They can't be auto-resolved like threads; add text after `@claude apply` to narrow which findings to fix.
