@@ -39,7 +39,19 @@ var exitCode = 0;
 foreach (var file in files)
 {
     var run = InvoiceRun.Start(options);
-    var document = await InvoiceDocument.FromFileAsync(file);
+    InvoiceDocument document;
+    try
+    {
+        document = await InvoiceDocument.FromFileAsync(file);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+    {
+        // One unreadable file must not stop the rest of the batch.
+        Console.Error.WriteLine($"Skipped {Path.GetFileName(file)}: {ex.Message}");
+        exitCode = 1;
+        continue;
+    }
+
     var result = await extractor.ExtractAsync(run, document);
     if (result.Status != ExtractionStatus.Succeeded) exitCode = 1;
 

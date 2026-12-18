@@ -9,3 +9,8 @@ Switched from Ollama/OpenCode and Gemini to Claude only. PR reviews run with `an
 - Amounts are `Money(decimal Amount, string Currency)` so a currency never gets separated from its amount.
 - The extractor reports instruction-like text from the invoice in `suspicious_text` instead of silently ignoring it, so the policy engine can escalate on it.
 - `Microsoft.Data.Sqlite` and `Microsoft.Extensions.Configuration.*` pinned to 9.0.23: the 11.x releases target only net10.0.
+
+## 2026-12-18: PR #2 review fixes
+- A failed audit write fails closed: the paid-for response is kept, but the invoice is escalated because the call isn't on record.
+- Mixed currencies are a deterministic verifier check (Error -> escalate), not an extraction failure, so the extraction still reports what the document shows.
+- The verifier's hint is escaped before it goes into the re-extraction prompt, because it can quote invoice text.

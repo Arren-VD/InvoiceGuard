@@ -6,17 +6,18 @@ An AI invoice pipeline in C#/.NET: read PDF/image invoices, extract the data wit
 Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past decisions: `docs/decisions.md`.
 
 ## Current state (2026-12-18)
-- Branch `feat/core-models-extractor`, based on main after PR #1 (Claude review workflow) merged.
+- PR #2 (Core + extractor) merged. Branch `fix/pr2-review-findings` fixes its 4 review findings.
 - Layout: `src/InvoiceGuard.Core`, `src/InvoiceGuard.Cli`, `tests/InvoiceGuard.Core.Tests` (xUnit).
 - Core has: `Models.cs`, `InvoiceGuardOptions`, `AI/IModelClient` + `AnthropicModelClient` (SDK 13.22.0, beta endpoint for server-side refusal fallback), `AI/GuardedModelCaller` (cost cap check, cost estimate, audit row per call), `Cost/` (InvoiceRun, CostCalculator), `Audit/SqliteAuditLog`, `InvoiceExtractor` (structured outputs, untrusted-content prompt, `suspicious_text` field, optional `correctionHint` for the one re-extraction).
 - CLI: `dotnet run --project src/InvoiceGuard.Cli -- extract <file-or-folder>`; config in `src/InvoiceGuard.Cli/appsettings.json`.
-- `dotnet build` clean (0 warnings), `dotnet test` 111/111 passing (fake model client, no API calls). test-writer found one bug in round 1 (missing money amount became 0); fixed.
+- `dotnet build` clean (0 warnings), `dotnet test` 150/150 passing (fake model client, no API calls).
+- Audit write failure now fails closed (`CallStatus.AuditFailed` -> extraction `Failed`). `Verification/DeterministicChecks.CurrencyConsistency` exists but nothing calls it until the verifier is built.
 - Nothing has called the live API yet. It needs `ant auth login` or `ANTHROPIC_API_KEY` on a Console account with a spend limit.
 
 ## Next up
 1. Live smoke test of the extractor on a synthetic invoice once Arren has Console credentials.
 2. `evals/`: 3+ synthetic sample invoices (PDF + PNG) with expected JSON, and a small eval runner. Not done in this PR.
-3. `InvoiceVerifier`: deterministic checks (line sums, VAT, currency consistency) + second Claude pass; then `PolicyEngine`, `PoDatabase`, pipeline with at most one re-extraction.
+3. `InvoiceVerifier`: call `DeterministicChecks` (currency done; add line sums, VAT) + second Claude pass; then `PolicyEngine`, `PoDatabase`, pipeline with at most one re-extraction.
 
 ## Open risks / checks
 - Extraction schema is near the structured-outputs limit of 16 union-type (nullable) fields: 15 now. Adding a nullable field means removing one or restructuring.
