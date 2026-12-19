@@ -36,3 +36,11 @@ GitHub only allows inline comments on changed lines, so a finding on an unchange
 Arren chose Gemini's free tier for the product's runtime calls, because this is a PoC. Dev tooling (Claude Code, PR reviews) stays Claude. Both providers stay behind `IModelClient`, picked by config. Free-tier terms let Google use prompts and files to improve products and let human reviewers read them, so only synthetic invoices go through it.
 - `GeminiModelClient` maps only a normal stop to complete; a blocked prompt, safety or any other finish reason becomes `refusal`, so it escalates. Effort maps to Gemini thinking levels (xhigh and max become high, since Flash accepts low/medium/high). Thinking tokens count as output.
 - Gemini pricing in config is the paid-tier list price from 2027-01-01 ($1.50 / $7.50 per MTok), even on the free tier, so the per-invoice cost cap still works as a guardrail and the audit shows what the run would cost.
+
+## 2026-12-19: Pipeline, policy and vendor email
+- `PolicyEngine` is a pure static function over a `PolicyInput` the pipeline fills in (PO, vendor, limit, duplicate flag), so every rule is testable without a database. Each failed rule adds a `DecisionReason` with a `ReasonCode`; approval means zero reasons.
+- Re-extraction: when the verifier lists mismatches, the extractor runs once more with them as a hint, and that result is verified once more. At most 4 model calls per invoice; no further loop.
+- Vendors are matched by normalised VAT id first, then by exact name. A VAT id on the invoice that differs from ours escalates (`VendorMismatch`). The vendor's email address comes from our records only, never from the invoice.
+- The vendor email is a plain template, not a model call, so invoice text can't steer it. Only reasons the vendor can fix (document problems, PO missing/unknown/over, currency) go into it; internal reasons (limits, suspicious text, our failures) never do.
+- Decisions go to an append-only `decisions` table next to `model_calls`. The duplicate check reads it: the same vendor and invoice number auto-approved before escalates. A decision that can't be recorded escalates.
+- Warnings (such as a missing invoice date) don't block approval; only Error issues do.

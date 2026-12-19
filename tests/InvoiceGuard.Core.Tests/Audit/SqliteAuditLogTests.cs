@@ -163,4 +163,155 @@ public class SqliteAuditLogTests : IDisposable
         await log.RecordModelCallAsync(Entry(2m));
         Assert.Equal(2L, Scalar("SELECT COUNT(*) FROM model_calls"));
     }
+
+    // Decisions
+
+    private static DecisionAudit Decision(string? vendor = "V1", string? invoice = "INV-1",
+        DecisionOutcome outcome = DecisionOutcome.AutoApproved, params DecisionReason[] reasons) =>
+        new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), "run", "inv.pdf", vendor, invoice, outcome, reasons, 0.0105m);
+
+    [Fact]
+    public async Task RecordDecisionAsync_Entry_StoresAllFields()
+    {
+        await new SqliteAuditLog(Cs).RecordDecisionAsync(
+            Decision(invoice: " inv-1 ", outcome: DecisionOutcome.Escalated, reasons: new DecisionReason(ReasonCode.UnknownPo, "no PO")));
+
+        Assert.Equal("run", Scalar("SELECT run_id FROM decisions"));
+        Assert.Equal("inv.pdf", Scalar("SELECT file_name FROM decisions"));
+        Assert.Equal("V1", Scalar("SELECT vendor_id FROM decisions"));
+        Assert.Equal("INV-1", Scalar("SELECT invoice_number_key FROM decisions"));
+        Assert.Equal("Escalated", Scalar("SELECT outcome FROM decisions"));
+        Assert.Equal("0.0105", Scalar("SELECT cost_usd FROM decisions"));
+        var reasons = (string)Scalar("SELECT reasons_json FROM decisions")!;
+        Assert.Contains("UnknownPo", reasons);
+        Assert.Contains("no PO", reasons);
+    }
+
+    [Fact]
+    public async Task RecordDecisionAsync_NullVendorAndInvoiceNumber_StoresNulls()
+    {
+        await new SqliteAuditLog(Cs).RecordDecisionAsync(Decision(vendor: null, invoice: null));
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM decisions WHERE vendor_id IS NULL AND invoice_number_key IS NULL"));
+    }
+
+    [Fact]
+    public async Task RecordDecisionAsync_TwoEntries_AppendsTwoRows()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision());
+        await log.RecordDecisionAsync(Decision());
+        Assert.Equal(2L, Scalar("SELECT COUNT(*) FROM decisions"));
+    }
+
+    [Fact]
+    public async Task RecordDecisionAsync_NullEntry_Throws() =>
+        await Assert.ThrowsAsync<ArgumentNullException>(() => new SqliteAuditLog(Cs).RecordDecisionAsync(null!));
+
+    [Fact]
+    public async Task Update_OnDecisions_ThrowsAppendOnlyAndLeavesRowUnchanged()
+    {
+        await new SqliteAuditLog(Cs).RecordDecisionAsync(Decision());
+
+        var ex = Assert.Throws<SqliteException>(() => Exec("UPDATE decisions SET outcome = 'tampered'"));
+
+        Assert.Contains("decisions is append-only", ex.Message);
+        Assert.Equal("AutoApproved", Scalar("SELECT outcome FROM decisions"));
+    }
+
+    [Fact]
+    public async Task Delete_OnDecisions_ThrowsAppendOnlyAndKeepsRow()
+    {
+        await new SqliteAuditLog(Cs).RecordDecisionAsync(Decision());
+
+        var ex = Assert.Throws<SqliteException>(() => Exec("DELETE FROM decisions"));
+
+        Assert.Contains("decisions is append-only", ex.Message);
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM decisions"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_EarlierApproval_IsTrue()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision());
+        Assert.True(await log.HasAutoApprovedAsync("V1", "INV-1"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_NothingRecorded_IsFalse() =>
+        Assert.False(await new SqliteAuditLog(Cs).HasAutoApprovedAsync("V1", "INV-1"));
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_OnlyEscalatedBefore_IsFalse()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(outcome: DecisionOutcome.Escalated, reasons: new DecisionReason(ReasonCode.UnknownPo, "x")));
+        Assert.False(await log.HasAutoApprovedAsync("V1", "INV-1"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_SameNumberOtherVendor_IsFalse()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(vendor: "V1"));
+        Assert.False(await log.HasAutoApprovedAsync("V2", "INV-1"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_VendorIdDifferentCase_IsFalse()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(vendor: "V1"));
+        Assert.False(await log.HasAutoApprovedAsync("v1", "INV-1"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_OtherInvoiceNumber_IsFalse()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(invoice: "INV-1"));
+        Assert.False(await log.HasAutoApprovedAsync("V1", "INV-2"));
+    }
+
+    [Theory]
+    [InlineData("inv-1")]
+    [InlineData("  INV-1  ")]
+    [InlineData(" Inv-1")]
+    public async Task HasAutoApprovedAsync_NumberDiffersInCaseOrPadding_IsTrue(string asked)
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(invoice: "INV-1"));
+        Assert.True(await log.HasAutoApprovedAsync("V1", asked));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_StoredNumberPaddedAndLowerCase_IsTrue()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(invoice: " inv-1 "));
+        Assert.True(await log.HasAutoApprovedAsync("V1", "INV-1"));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_BlankInvoiceNumber_IsFalse()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await log.RecordDecisionAsync(Decision(invoice: "  "));
+        Assert.False(await log.HasAutoApprovedAsync("V1", "  "));
+    }
+
+    [Fact]
+    public async Task HasAutoApprovedAsync_NullArguments_Throw()
+    {
+        var log = new SqliteAuditLog(Cs);
+        await Assert.ThrowsAsync<ArgumentNullException>(() => log.HasAutoApprovedAsync(null!, "x"));
+        await Assert.ThrowsAsync<ArgumentNullException>(() => log.HasAutoApprovedAsync("v", null!));
+    }
+
+    [Fact]
+    public void Constructor_NewDb_CreatesBothDecisionTriggers()
+    {
+        _ = new SqliteAuditLog(Cs);
+        Assert.Equal(2L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'decisions'"));
+    }
 }

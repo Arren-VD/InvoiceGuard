@@ -20,9 +20,10 @@ src/InvoiceGuard.Core/
   InvoiceVerifier.cs   agent 2: deterministic checks first, then a second model pass that compares the JSON with the document
   PolicyEngine.cs      plain C#: PO match, approved vendor, spending limits -> AutoApproved or Escalated
   VendorEmailDrafter.cs drafts the follow-up email for escalated invoices (never sends it)
-  PoDatabase.cs        SQLite: POs, vendors, limits, audit log
+  InvoicePipeline.cs   the fixed flow: extract, verify, at most one re-extraction, decide, record
+  Data/PoDatabase.cs   SQLite: POs, vendors, auto-approve limits (audit log: Audit/AuditLog.cs)
 src/InvoiceGuard.McpServer/  thin stdio wrapper: process_invoice, list_exceptions, approve_invoice
-src/InvoiceGuard.Cli/        local runner for a file or folder of invoices
+src/InvoiceGuard.Cli/        local runner: seed demo data, process or extract a file or folder
 tests/InvoiceGuard.Core.Tests/
 evals/                 labelled sample invoices + expected JSON, scored by the eval runner
 ```
