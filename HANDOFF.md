@@ -11,7 +11,7 @@ Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past d
 - Core: `Models.cs`, `InvoiceGuardOptions`, `AI/` (IModelClient, Anthropic + Gemini clients, GuardedModelCaller), `Cost/`, `Audit/SqliteAuditLog` (model_calls + decisions, both append-only), `Data/PoDatabase` (vendors, POs, auto-approve limits), `InvoiceExtractor`, `InvoiceVerifier`, `PolicyEngine`, `VendorEmailDrafter`, `InvoicePipeline`.
 - CLI: `seed samples/demo-data.json`, then `process <file-or-folder>` (or `extract` for extraction only). Config `DatabasePath` (was `AuditDatabasePath`) holds POs, audit and decisions.
 - First successful live run 2026-12-19 (Gemini, `samples/sample-invoice-moonbeam.pdf`): extracted correctly, verified, AutoApproved, about $0.017. Re-running it escalates as `DuplicateInvoice`, as intended.
-- `dotnet build` clean (0 warnings), `dotnet test` 503/503, `dotnet format` clean.
+- `dotnet build` clean (0 warnings), `dotnet test` 514/514, `dotnet format` clean.
 
 ## Next up
 1. Step 4: simple web UI or API (upload a PDF, see fields, issues and decision).
