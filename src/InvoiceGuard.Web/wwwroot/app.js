@@ -45,7 +45,8 @@ function render(result) {
     ["Subtotal", money(invoice.subtotal)],
     ["Tax", money(invoice.taxTotal)],
     ["Total", money(invoice.total)],
-  ] : [["Extraction", `${result.extraction.status}: ${show(result.extraction.error)}`]]);
+  ] : [["Extraction", "Nothing was extracted. The reason is shown above."]]);
+  $("lines-box").hidden = !invoice;
 
   definitionList($("run"), [
     ["File", result.fileName],

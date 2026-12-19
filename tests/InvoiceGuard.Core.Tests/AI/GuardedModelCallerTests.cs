@@ -523,4 +523,106 @@ public class GuardedModelCallerTests
 
         Assert.Contains(nameof(InvalidOperationException), result.Error);
     }
+
+    [Fact]
+    public async Task CallAsync_ClientThrowsModelApiException_ErrorIsShortMessageWithoutTypeName()
+    {
+        var ex = new ModelApiException(ModelErrorKind.QuotaExhausted, "Daily quota used up.", "429 RESOURCE_EXHAUSTED: {raw}");
+
+        var result = await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.ApiError, result.Status);
+        Assert.Equal("Daily quota used up.", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientThrowsModelApiException_AuditOutcomeHasKindAndDetail()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Overloaded, "busy", "503 UNAVAILABLE: high demand");
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Overloaded: 503 UNAVAILABLE: high demand", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionDetailTooLong_AuditOutcomeCutsDetailTo1000PlusEllipsis()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Other, "short", new string('d', 1500));
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Other: " + new string('d', 1000) + "...", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionDetailExactly1000_AuditOutcomeNotCut()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Other, "short", new string('d', 1000));
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Other: " + new string('d', 1000), Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithLongMessage_ErrorCutTo300PlusEllipsis()
+    {
+        var result = await Caller(FakeModelClient.Throwing(new HttpRequestException(new string('m', 400))))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("HttpRequestException: " + new string('m', 300) + "...", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithLongMessage_AuditOutcomeCutTo1000PlusEllipsis()
+    {
+        await Caller(FakeModelClient.Throwing(new HttpRequestException(new string('m', 1200))))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: HttpRequestException: " + new string('m', 1000) + "...", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithShortMessage_AuditOutcomeHasTypeAndMessage()
+    {
+        await Caller(FakeModelClient.Throwing(new HttpRequestException("boom")))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: HttpRequestException: boom", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_Timeout_ErrorMentionsConfiguredRequestTimeout()
+    {
+        _options.RequestTimeoutSeconds = 45;
+
+        var result = await Caller(FakeModelClient.Throwing(new OperationCanceledException()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Contains("timed out", result.Error);
+        Assert.Contains("45", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_Timeout_AuditOutcomeStartsWithApiErrorTimeout()
+    {
+        await Caller(FakeModelClient.Throwing(new TaskCanceledException()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.StartsWith("api_error: timeout", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionAndAuditFails_ErrorKeepsShortMessageAndMentionsAudit()
+    {
+        var log = new ThrowingAuditLog(new InvalidOperationException("db locked"));
+        var ex = new ModelApiException(ModelErrorKind.RateLimited, "Slow down.", "429");
+
+        var result = await CallerWith(FakeModelClient.Throwing(ex), log)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.StartsWith("Slow down.", result.Error);
+        Assert.Contains("db locked", result.Error);
+    }
 }

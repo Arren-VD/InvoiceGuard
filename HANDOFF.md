@@ -12,8 +12,9 @@ Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past d
 - CLI: `seed samples/demo-data.json`, then `process <file-or-folder>` (or `extract` for extraction only). Config `DatabasePath` (was `AuditDatabasePath`) holds POs, audit and decisions.
 - Web: `dotnet run --project src/InvoiceGuard.Web`, then http://localhost:5080. Seeds `samples/demo-data.json` at startup. `POST /api/invoices` (multipart `file`, header `X-InvoiceGuard` required as a CSRF guard), `GET /api/health`. The POST streams NDJSON: stage lines, then a result line. Localhost only, no login. Upload type is checked by magic bytes, size by `InvoiceGuard:Web:MaxUploadBytes`.
 - First successful live run 2026-12-19 (Gemini, `samples/sample-invoice-moonbeam.pdf`): extracted correctly, verified, AutoApproved, about $0.017. Re-running it escalates as `DuplicateInvoice`, as intended.
+- Model: `gemini-3.5-flash-lite` since 2026-12-19 (3.8 Flash free quota of 20/day ran out). API errors show as one line (`ModelApiException`); raw detail is in the audit `outcome`. No retry on 429.
 - Time limits: `RequestTimeoutSeconds` (90) per model-call attempt, `MaxSecondsPerInvoice` (300) per invoice, then `TimedOut` escalation. Added after Gemini "high demand" 503s made the web page hang on 2026-12-19.
-- `dotnet build` clean (0 warnings), `dotnet test` 574/574, `dotnet format` clean.
+- `dotnet build` clean (0 warnings), `dotnet test` 637/637, `dotnet format` clean.
 
 ## Next up
 1. Step 5: polish (required CI check on main, badges, license), then step 1 README (use a UI screenshot), then step 3 eval set.

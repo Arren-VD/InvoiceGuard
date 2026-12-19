@@ -55,3 +55,11 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - The Gemini SDK sets no HTTP timeout, so during a Gemini "high demand" spell a call (and its SDK retries) could wait forever and the web page hung. Each attempt now has `RequestTimeoutSeconds` (both SDKs), and each invoice a wall-clock `MaxSecondsPerInvoice`; past it the pipeline escalates as `TimedOut`. Still no retry loop of our own.
 - An `OperationCanceledException` the caller didn't ask for is the SDK timeout: `GuardedModelCaller` records it as an API error. A cancellation the caller asked for writes a `cancelled` audit row, then propagates.
 - The pipeline reports stages through `IProgress<PipelineStage>`. The web API streams them as NDJSON (one line per stage, then the result), and the CLI prints them to stderr. Closing the request cancels the invoice.
+
+## 2026-12-19: Readable API errors and Gemini 3.5 Flash-Lite
+- Arren's Gemini 3.8 Flash free quota (20 requests a day, so about 10 invoices) ran out, and the page showed Google's raw error JSON. Each client now turns its SDK's errors into `ModelApiException` (kind, short message, raw detail, retry-after). The page shows the short message; the raw detail goes only to the audit row's `outcome`. Only `GeminiModelClient` maps errors so far; other exceptions get a shortened message.
+- 429 is no longer retried by the Gemini SDK: a used-up daily quota can't recover in seconds, and per-minute windows outlast the backoff anyway.
+- The default model is now `gemini-3.5-flash-lite` (its own free quota; paid list price $0.30 in / $2.50 out / $0.03 cached per MTok). `gemini-3.8-flash` stays in `Pricing`. An invoice took about 6 s and $0.002.
+- Flash-Lite reported the sample's "NOT A REAL INVOICE" banner as suspicious text, which escalates. Both prompts now say notices, disclaimers, watermarks and payment instructions are ordinary text; only text aimed at an AI or approval system counts. Measure on the eval set.
+- A missing key or bad config now stops the CLI and web app with a one-line message (`ModelClients.Create`), not a stack trace.
+

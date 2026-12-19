@@ -13,19 +13,26 @@ var builder = WebApplication.CreateBuilder(args);
 var section = builder.Configuration.GetSection("InvoiceGuard");
 var options = section.Get<InvoiceGuardOptions>()
               ?? throw new InvalidOperationException("Missing 'InvoiceGuard' config section.");
-options.Validate();
+IModelClient modelClient;
+try
+{
+    options.Validate();
+    modelClient = ModelClients.Create(options);
+}
+catch (InvalidOperationException ex)
+{
+    // A config or key problem: say what to fix instead of showing a stack trace.
+    Console.Error.WriteLine($"InvoiceGuard can't start: {ex.Message}");
+    return 1;
+}
+
 var maxUploadBytes = section.GetValue<long?>("Web:MaxUploadBytes") ?? 10 * 1024 * 1024;
 if (maxUploadBytes <= 0)
     throw new InvalidOperationException("Config 'InvoiceGuard:Web:MaxUploadBytes' must be greater than 0.");
 var connectionString = $"Data Source={section["DatabasePath"] ?? "invoiceguard.db"}";
 
 builder.Services.AddSingleton(options);
-builder.Services.AddSingleton<IModelClient>(options.Provider switch
-{
-    "gemini" => new GeminiModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
-    "anthropic" => new AnthropicModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
-    _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
-});
+builder.Services.AddSingleton(modelClient);
 builder.Services.AddSingleton<IAuditLog>(new SqliteAuditLog(connectionString));
 var poDatabase = new SqlitePoDatabase(connectionString);
 builder.Services.AddSingleton<IPoDatabase>(poDatabase);
@@ -57,3 +64,4 @@ app.MapPost("/api/invoices", (HttpRequest request, InvoicePipeline pipeline, ILo
     InvoiceEndpoint.ProcessAsync(request, pipeline, options, maxUploadBytes, logger, cancellationToken));
 
 app.Run();
+return 0;

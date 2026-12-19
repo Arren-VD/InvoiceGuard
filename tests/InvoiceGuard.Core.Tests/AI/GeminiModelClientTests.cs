@@ -62,7 +62,8 @@ public class GeminiModelClientTests
     public void RetryOptions_Always_RetriesExactlyTransientStatusCodes()
     {
         var codes = GeminiModelClient.RetryOptions.HttpStatusCodes!.Select(c => (int)c).Order().ToArray();
-        Assert.Equal([408, 429, 500, 502, 503, 504], codes);
+        // 429 is not retried: Gemini uses it for a used-up daily quota, where retrying only burns time.
+        Assert.Equal([408, 500, 502, 503, 504], codes);
     }
 
     [Theory]
@@ -70,6 +71,7 @@ public class GeminiModelClientTests
     [InlineData(401)]
     [InlineData(403)]
     [InlineData(404)]
+    [InlineData(429)]
     public void RetryOptions_ClientError_IsNotRetried(int status)
     {
         Assert.DoesNotContain(GeminiModelClient.RetryOptions.HttpStatusCodes!.Select(c => (int)c), c => c == status);
@@ -304,5 +306,204 @@ public class GeminiModelClientTests
         var response = Response(FinishReason.Stop);
         response.UsageMetadata = new GenerateContentResponseUsageMetadata { PromptTokenCount = 7 };
         Assert.Equal(new TokenUsage(7, 0, 0, 0), GeminiModelClient.ToModelResponse(Request(), response, 1).Usage);
+    }
+
+    private const string QuotaMessage =
+        "You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: " +
+        "generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 20, model: gemini-3.8-flash, " +
+        "description: Generate content requests per day limit exceeded on Free Tier. Please retry in 19h57m49.218634632s. " +
+        "Details: {\"retryDelay\":\"71869s\"}";
+
+    [Fact]
+    public void ToModelApiException_DailyQuota429_IsQuotaExhaustedWithAdvice()
+    {
+        var ex = GeminiModelClient.ToModelApiException(429, "RESOURCE_EXHAUSTED", QuotaMessage, null);
+
+        Assert.Equal(ModelErrorKind.QuotaExhausted, ex.Kind);
+        Assert.Contains("daily quota", ex.Message);
+        Assert.Contains("Try again in about 20 hours", ex.Message);
+        Assert.Contains("appsettings.json", ex.Message);
+        Assert.Equal(TimeSpan.FromSeconds(71869), ex.RetryAfter);
+    }
+
+    [Fact]
+    public void ToModelApiException_DailyQuotaByPerDayMetricName_IsQuotaExhausted()
+    {
+        var ex = GeminiModelClient.ToModelApiException(429, null, "Quota exceeded for GenerateRequestsPerDayPerProjectPerModel", null);
+
+        Assert.Equal(ModelErrorKind.QuotaExhausted, ex.Kind);
+    }
+
+    [Fact]
+    public void ToModelApiException_DailyQuotaWithoutRetryDelay_DoesNotPromiseAWait()
+    {
+        var ex = GeminiModelClient.ToModelApiException(429, "RESOURCE_EXHAUSTED", "Quota exceeded, requests per day", null);
+
+        Assert.Equal(ModelErrorKind.QuotaExhausted, ex.Kind);
+        Assert.DoesNotContain("about", ex.Message);
+        Assert.Null(ex.RetryAfter);
+    }
+
+    [Fact]
+    public void ToModelApiException_QuotaPerMinute429_IsRateLimited()
+    {
+        var ex = GeminiModelClient.ToModelApiException(429, "RESOURCE_EXHAUSTED", "Quota exceeded: requests per minute. Please retry in 30s.", null);
+
+        Assert.Equal(ModelErrorKind.RateLimited, ex.Kind);
+        Assert.Contains("30 seconds", ex.Message);
+    }
+
+    [Fact]
+    public void ToModelApiException_QuotaByMessageWithoutStatus_IsRateLimited()
+    {
+        Assert.Equal(ModelErrorKind.RateLimited,
+            GeminiModelClient.ToModelApiException(429, null, "quota hit per minute", null).Kind);
+    }
+
+    [Fact]
+    public void ToModelApiException_429WithoutQuota_IsRateLimited()
+    {
+        var ex = GeminiModelClient.ToModelApiException(429, "TOO_MANY", "slow down", null);
+
+        Assert.Equal(ModelErrorKind.RateLimited, ex.Kind);
+        Assert.Contains("Too many requests", ex.Message);
+    }
+
+    [Fact]
+    public void ToModelApiException_429WithoutQuotaButPerDayText_IsNotQuotaExhausted()
+    {
+        Assert.Equal(ModelErrorKind.RateLimited,
+            GeminiModelClient.ToModelApiException(429, null, "limit per day", null).Kind);
+    }
+
+    [Theory]
+    [InlineData(401)]
+    [InlineData(403)]
+    public void ToModelApiException_AuthFailure_IsUnauthorizedMentioningKeyVariable(int code)
+    {
+        var ex = GeminiModelClient.ToModelApiException(code, "PERMISSION_DENIED", "API key not valid", null);
+
+        Assert.Equal(ModelErrorKind.Unauthorized, ex.Kind);
+        Assert.Contains("GEMINI_API_KEY", ex.Message);
+    }
+
+    [Fact]
+    public void ToModelApiException_404_IsBadRequestMentioningModel()
+    {
+        var ex = GeminiModelClient.ToModelApiException(404, "NOT_FOUND", "models/x is not found", null);
+
+        Assert.Equal(ModelErrorKind.BadRequest, ex.Kind);
+        Assert.Contains("Model", ex.Message);
+    }
+
+    [Fact]
+    public void ToModelApiException_Other4xx_IsBadRequestWithCode()
+    {
+        var ex = GeminiModelClient.ToModelApiException(400, "INVALID_ARGUMENT", "bad", null);
+
+        Assert.Equal(ModelErrorKind.BadRequest, ex.Kind);
+        Assert.Contains("400", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(500)]
+    [InlineData(503)]
+    [InlineData(504)]
+    public void ToModelApiException_5xx_IsOverloaded(int code)
+    {
+        Assert.Equal(ModelErrorKind.Overloaded, GeminiModelClient.ToModelApiException(code, "UNAVAILABLE", "high demand", null).Kind);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(302)]
+    public void ToModelApiException_NonErrorStatus_IsOther(int code)
+    {
+        Assert.Equal(ModelErrorKind.Other, GeminiModelClient.ToModelApiException(code, null, "weird", null).Kind);
+    }
+
+    [Fact]
+    public void ToModelApiException_Always_DetailIsRawStatusAndMessage()
+    {
+        var ex = GeminiModelClient.ToModelApiException(503, "UNAVAILABLE", "high demand", null);
+
+        Assert.Equal("503 UNAVAILABLE: high demand", ex.Detail);
+    }
+
+    [Fact]
+    public void ToModelApiException_InnerGiven_IsKept()
+    {
+        var inner = new InvalidOperationException("x");
+
+        Assert.Same(inner, GeminiModelClient.ToModelApiException(500, null, "m", inner).InnerException);
+    }
+
+    [Theory]
+    [InlineData(429, "RESOURCE_EXHAUSTED")]
+    [InlineData(503, "UNAVAILABLE")]
+    [InlineData(401, "UNAUTHENTICATED")]
+    [InlineData(404, "NOT_FOUND")]
+    public void ToModelApiException_RawJsonAndUrlInMessage_NeverLeaksIntoShortMessage(int code, string status)
+    {
+        var raw = "{\"error\":{\"details\":[{\"retryDelay\":\"71869s\"}]}} see https://ai.google.dev/gemini-api/docs/rate-limits";
+
+        var ex = GeminiModelClient.ToModelApiException(code, status, raw, null);
+
+        Assert.DoesNotContain("{", ex.Message);
+        Assert.DoesNotContain("http", ex.Message);
+    }
+
+    [Fact]
+    public void ParseRetryAfter_JsonAndTextBothPresent_PrefersJsonDetail()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(71869), GeminiModelClient.ParseRetryAfter(QuotaMessage));
+    }
+
+    [Fact]
+    public void ParseRetryAfter_JsonDecimalSeconds_Parsed()
+    {
+        Assert.Equal(TimeSpan.FromSeconds(0.5), GeminiModelClient.ParseRetryAfter("{\"retryDelay\": \"0.5s\"}"));
+    }
+
+    [Fact]
+    public void ParseRetryAfter_TextHoursMinutesSeconds_Parsed()
+    {
+        var parsed = GeminiModelClient.ParseRetryAfter("Please retry in 19h57m49.218634632s.");
+
+        Assert.Equal(19 * 3600 + 57 * 60 + 49.218634632, parsed!.Value.TotalSeconds, 3);
+    }
+
+    [Theory]
+    [InlineData("Please retry in 30s.", 30)]
+    [InlineData("Please retry in 2m.", 120)]
+    [InlineData("Please retry in 2m10s.", 130)]
+    [InlineData("Please retry in 1h.", 3600)]
+    [InlineData("PLEASE RETRY IN 5S", 5)]
+    public void ParseRetryAfter_PartsOptionalAndCaseInsensitive_Parsed(string message, double seconds)
+    {
+        Assert.Equal(TimeSpan.FromSeconds(seconds), GeminiModelClient.ParseRetryAfter(message));
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("retry in later")]
+    [InlineData("no hint here")]
+    public void ParseRetryAfter_NoDelay_ReturnsNull(string message)
+    {
+        Assert.Null(GeminiModelClient.ParseRetryAfter(message));
+    }
+
+    [Theory]
+    [InlineData(71869, "20 hours")]
+    [InlineData(5400, "2 hours")]
+    [InlineData(5399, "90 minutes")]
+    [InlineData(90, "2 minutes")]
+    [InlineData(89, "89 seconds")]
+    [InlineData(30, "30 seconds")]
+    [InlineData(0.2, "1 seconds")]
+    [InlineData(0, "1 seconds")]
+    public void Describe_Delay_RoundsUpInLargestFittingUnit(double seconds, string expected)
+    {
+        Assert.Equal(expected, GeminiModelClient.Describe(TimeSpan.FromSeconds(seconds)));
     }
 }

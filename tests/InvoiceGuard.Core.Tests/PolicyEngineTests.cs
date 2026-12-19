@@ -117,6 +117,36 @@ public class PolicyEngineTests
         Assert.Equal([ReasonCode.SuspiciousText, ReasonCode.ExtractionFailed], codes);
     }
 
+    [Theory]
+    [InlineData("refused", "Extraction did not succeed: refused.")]
+    [InlineData("refused.", "Extraction did not succeed: refused.")]
+    [InlineData("refused.  ", "Extraction did not succeed: refused.")]
+    public void Decide_ExtractionError_EndsWithExactlyOnePeriod(string error, string expected)
+    {
+        var input = GoodInput() with { Extraction = ExtractionResult.Fail(ExtractionStatus.Failed, error) };
+
+        Assert.Equal(expected, PolicyEngine.Decide(input).Reasons[0].Message);
+    }
+
+    [Theory]
+    [InlineData("boom", "Verification did not complete: boom.")]
+    [InlineData("boom.", "Verification did not complete: boom.")]
+    public void Decide_VerificationError_EndsWithExactlyOnePeriod(string error, string expected)
+    {
+        var v = new VerificationOutcome(VerificationStatus.Failed, new VerificationResult([]), [], [], error);
+
+        Assert.Equal(expected, PolicyEngine.Decide(GoodInput() with { Verification = v }).Reasons[0].Message);
+    }
+
+    [Fact]
+    public void Decide_VerificationFailedWithoutError_UsesUnknownErrorText()
+    {
+        var v = new VerificationOutcome(VerificationStatus.Failed, new VerificationResult([]), [], [], null);
+
+        Assert.Equal("Verification did not complete: unknown error.",
+            PolicyEngine.Decide(GoodInput() with { Verification = v }).Reasons[0].Message);
+    }
+
     [Fact]
     public void Decide_VerificationNull_IsVerificationIncomplete() =>
         AssertSingleReason(PolicyEngine.Decide(GoodInput() with { Verification = null }), ReasonCode.VerificationIncomplete);

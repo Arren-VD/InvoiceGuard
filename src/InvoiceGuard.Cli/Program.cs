@@ -60,18 +60,22 @@ if (args[0] == "seed")
 }
 
 var options = config.Get<InvoiceGuardOptions>() ?? throw new InvalidOperationException("Missing 'InvoiceGuard' config section.");
-options.Validate();
 
 var files = Directory.Exists(args[1])
     ? Directory.EnumerateFiles(args[1]).Where(InvoiceDocument.IsSupported).Order().ToList()
     : [args[1]];
 
-IModelClient modelClient = options.Provider switch
+IModelClient modelClient;
+try
 {
-    "gemini" => new GeminiModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
-    "anthropic" => new AnthropicModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
-    _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
-};
+    options.Validate();
+    modelClient = ModelClients.Create(options);
+}
+catch (InvalidOperationException ex)
+{
+    Console.Error.WriteLine($"InvoiceGuard can't start: {ex.Message}");
+    return 2;
+}
 var audit = new SqliteAuditLog(connectionString);
 var caller = new GuardedModelCaller(modelClient, audit, options);
 var extractor = new InvoiceExtractor(caller, options);
