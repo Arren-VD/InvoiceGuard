@@ -9,6 +9,8 @@ public static class TestOptions
         Model = Model,
         MaxCostPerInvoiceUsd = cap,
         Extractor = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },
+        Verifier = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },
+        AmountTolerance = 0.01m,
         Pricing = new Dictionary<string, ModelPricing>(StringComparer.OrdinalIgnoreCase)
         {
             [Model] = new ModelPricing { InputPerMTok = 3m, OutputPerMTok = 15m, CacheWritePerMTok = 3.75m, CacheReadPerMTok = 0.3m },

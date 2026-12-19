@@ -11,6 +11,14 @@ public sealed class InvoiceGuardOptions
 
     public ModelCallSettings Extractor { get; set; } = new();
 
+    public ModelCallSettings Verifier { get; set; } = new();
+
+    /// <summary>
+    /// How far a printed amount may differ from the amount the verifier computes (line quantity x unit price,
+    /// sum of lines, subtotal + tax) before it is an error. In the invoice's own currency units, e.g. 0.01.
+    /// </summary>
+    public decimal AmountTolerance { get; set; }
+
     /// <summary>USD per million tokens, keyed by model id. Used to estimate the cost of each call.</summary>
     public Dictionary<string, ModelPricing> Pricing { get; set; } = new(StringComparer.OrdinalIgnoreCase);
 
@@ -21,11 +29,10 @@ public sealed class InvoiceGuardOptions
             throw new InvalidOperationException("Config 'Model' is required.");
         if (MaxCostPerInvoiceUsd <= 0)
             throw new InvalidOperationException("Config 'MaxCostPerInvoiceUsd' must be greater than 0.");
-        if (Extractor.MaxTokens <= 0)
-            throw new InvalidOperationException("Config 'Extractor:MaxTokens' must be greater than 0.");
-        if (!ModelCallSettings.AllowedEfforts.Contains(Extractor.Effort))
-            throw new InvalidOperationException(
-                $"Config 'Extractor:Effort' must be one of: {string.Join(", ", ModelCallSettings.AllowedEfforts)}.");
+        Extractor.Validate(nameof(Extractor));
+        Verifier.Validate(nameof(Verifier));
+        if (AmountTolerance < 0)
+            throw new InvalidOperationException("Config 'AmountTolerance' must be 0 or more.");
         if (!Pricing.ContainsKey(Model))
             throw new InvalidOperationException($"Config 'Pricing' has no entry for model '{Model}'.");
         foreach (var (model, price) in Pricing)
@@ -44,6 +51,15 @@ public sealed class ModelCallSettings
 
     public int MaxTokens { get; set; }
     public string Effort { get; set; } = "";
+
+    internal void Validate(string section)
+    {
+        if (MaxTokens <= 0)
+            throw new InvalidOperationException($"Config '{section}:MaxTokens' must be greater than 0.");
+        if (!AllowedEfforts.Contains(Effort))
+            throw new InvalidOperationException(
+                $"Config '{section}:Effort' must be one of: {string.Join(", ", AllowedEfforts)}.");
+    }
 }
 
 public sealed class ModelPricing
