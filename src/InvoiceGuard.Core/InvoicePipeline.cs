@@ -1,0 +1,130 @@
+using InvoiceGuard.Core.AI;
+using InvoiceGuard.Core.Audit;
+using InvoiceGuard.Core.Cost;
+using InvoiceGuard.Core.Data;
+
+namespace InvoiceGuard.Core;
+
+/// <summary>What happened to one invoice. <see cref="Extraction"/> and <see cref="Verification"/> are the final pass.</summary>
+/// <param name="ReExtracted">True if the verifier found mismatches and the invoice was extracted a second time.</param>
+public sealed record PipelineResult(
+    string RunId,
+    string FileName,
+    ExtractionResult Extraction,
+    VerificationOutcome? Verification,
+    bool ReExtracted,
+    Vendor? Vendor,
+    Decision Decision,
+    VendorEmailDraft? EmailDraft,
+    decimal CostUsd);
+
+/// <summary>
+/// The fixed pipeline (ARC-4): extract, verify, at most one re-extraction (and its verification) when the
+/// verifier finds mismatches, then <see cref="PolicyEngine"/> decides. Every decision goes to the audit log.
+/// Anything that goes wrong escalates the invoice (ERR-4); this method is the per-invoice boundary (ERR-5).
+/// </summary>
+public sealed class InvoicePipeline(
+    InvoiceExtractor extractor,
+    InvoiceVerifier verifier,
+    IPoDatabase poDatabase,
+    IAuditLog audit,
+    TimeProvider? clock = null)
+{
+    private readonly TimeProvider _clock = clock ?? TimeProvider.System;
+
+    public async Task<PipelineResult> ProcessAsync(
+        InvoiceRun run, InvoiceDocument document, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(document);
+
+        var extraction = ExtractionResult.Fail(ExtractionStatus.Failed, "Not started.");
+        VerificationOutcome? verification = null;
+        var reExtracted = false;
+        Vendor? vendor = null;
+        Decision decision;
+        try
+        {
+            (extraction, verification, reExtracted, var suspicious) =
+                await ExtractAndVerifyAsync(run, document, cancellationToken);
+            PolicyInput input;
+            (input, vendor) = await BuildPolicyInputAsync(extraction, verification, suspicious, cancellationToken);
+            decision = PolicyEngine.Decide(input);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            decision = PolicyEngine.Escalate(ReasonCode.ProcessingError,
+                $"Processing failed ({ex.GetType().Name}: {ex.Message}).");
+        }
+
+        decision = await RecordAsync(run, document, extraction.Invoice, vendor, decision, cancellationToken);
+        var email = VendorEmailDrafter.Draft(decision, extraction.Invoice, vendor);
+        return new PipelineResult(run.RunId, document.FileName, extraction, verification, reExtracted, vendor,
+            decision, email, run.SpentUsd);
+    }
+
+    private async Task<(ExtractionResult, VerificationOutcome?, bool, IReadOnlyList<string>)> ExtractAndVerifyAsync(
+        InvoiceRun run, InvoiceDocument document, CancellationToken cancellationToken)
+    {
+        var suspicious = new List<string>();
+        var extraction = await extractor.ExtractAsync(run, document, cancellationToken: cancellationToken);
+        suspicious.AddRange(extraction.SuspiciousText);
+        if (extraction.Status != ExtractionStatus.Succeeded || extraction.Invoice is null)
+            return (extraction, null, false, Distinct(suspicious));
+
+        var verification = await verifier.VerifyAsync(run, document, extraction.Invoice, cancellationToken);
+        suspicious.AddRange(verification.SuspiciousText);
+        if (!verification.NeedsReExtraction || run.IsOverCap)
+            return (extraction, verification, false, Distinct(suspicious));
+
+        // The one allowed re-extraction. Its result is verified once more; there is no second retry.
+        var second = await extractor.ExtractAsync(run, document, verification.BuildCorrectionHint(), cancellationToken);
+        suspicious.AddRange(second.SuspiciousText);
+        if (second.Status != ExtractionStatus.Succeeded || second.Invoice is null)
+            return (second, verification, true, Distinct(suspicious));
+
+        var secondVerification = await verifier.VerifyAsync(run, document, second.Invoice, cancellationToken);
+        suspicious.AddRange(secondVerification.SuspiciousText);
+        return (second, secondVerification, true, Distinct(suspicious));
+    }
+
+    private async Task<(PolicyInput, Vendor?)> BuildPolicyInputAsync(ExtractionResult extraction,
+        VerificationOutcome? verification, IReadOnlyList<string> suspicious, CancellationToken cancellationToken)
+    {
+        var invoice = extraction.Invoice;
+        if (extraction.Status != ExtractionStatus.Succeeded || invoice is null)
+            return (new PolicyInput(extraction, verification, suspicious, null, null, null, false), null);
+
+        var vendor = await poDatabase.FindVendorAsync(invoice.VendorVatId, invoice.VendorName, cancellationToken);
+        var po = string.IsNullOrWhiteSpace(invoice.PoNumber)
+            ? null
+            : await poDatabase.FindPurchaseOrderAsync(invoice.PoNumber, cancellationToken);
+        var limit = invoice.Total is null
+            ? null
+            : await poDatabase.GetAutoApproveLimitAsync(invoice.Total.Currency, cancellationToken);
+        var isDuplicate = vendor is not null && !string.IsNullOrWhiteSpace(invoice.InvoiceNumber)
+            && await audit.HasAutoApprovedAsync(vendor.VendorId, invoice.InvoiceNumber, cancellationToken);
+
+        return (new PolicyInput(extraction, verification, suspicious, po, vendor, limit, isDuplicate), vendor);
+    }
+
+    /// <summary>Writes the decision to the audit log. An approval that isn't on record becomes an escalation.</summary>
+    private async Task<Decision> RecordAsync(InvoiceRun run, InvoiceDocument document, Invoice? invoice,
+        Vendor? vendor, Decision decision, CancellationToken cancellationToken)
+    {
+        try
+        {
+            await audit.RecordDecisionAsync(new DecisionAudit(_clock.GetUtcNow(), run.RunId, document.FileName,
+                vendor?.VendorId, invoice?.InvoiceNumber, decision.Outcome, decision.Reasons, run.SpentUsd),
+                cancellationToken);
+            return decision;
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            return PolicyEngine.Escalate(decision, ReasonCode.DecisionNotRecorded,
+                $"The decision could not be written to the audit log ({ex.GetType().Name}: {ex.Message}).");
+        }
+    }
+
+    private static IReadOnlyList<string> Distinct(List<string> texts) => [.. texts.Distinct(StringComparer.Ordinal)];
+}

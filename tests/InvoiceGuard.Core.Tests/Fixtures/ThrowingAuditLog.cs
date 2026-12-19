@@ -2,7 +2,7 @@ using InvoiceGuard.Core.Audit;
 
 namespace InvoiceGuard.Core.Tests.Fixtures;
 
-/// <summary>Audit log whose write always fails with the given exception. Counts attempts.</summary>
+/// <summary>Audit log whose writes always fail with the given exception. Counts attempts. Reads find nothing.</summary>
 public sealed class ThrowingAuditLog(Exception exception) : IAuditLog
 {
     public int Attempts { get; private set; }
@@ -12,4 +12,13 @@ public sealed class ThrowingAuditLog(Exception exception) : IAuditLog
         Attempts++;
         throw exception;
     }
+
+    public Task RecordDecisionAsync(DecisionAudit entry, CancellationToken cancellationToken = default)
+    {
+        Attempts++;
+        throw exception;
+    }
+
+    public Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default) =>
+        Task.FromResult(false);
 }

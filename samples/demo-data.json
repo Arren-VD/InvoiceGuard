@@ -1,0 +1,36 @@
+{
+  "vendors": [
+    {
+      "vendorId": "V-001",
+      "name": "Moonbeam Office Supply Co.",
+      "vatId": "XX 0123 456 789",
+      "contactEmail": "billing@moonbeam-office.example",
+      "isApproved": true
+    },
+    {
+      "vendorId": "V-002",
+      "name": "Driftwood Catering Ltd.",
+      "vatId": "XX 1111 222 333",
+      "contactEmail": "accounts@driftwood-catering.example",
+      "isApproved": false
+    }
+  ],
+  "purchaseOrders": [
+    {
+      "poNumber": "PO-55012",
+      "vendorId": "V-001",
+      "currency": "EUR",
+      "lines": [
+        { "description": "Ergonomic office chair, model ZX-1", "quantity": 4, "unitPrice": { "amount": 189.00, "currency": "EUR" } },
+        { "description": "Standing desk frame, dual motor", "quantity": 2, "unitPrice": { "amount": 349.50, "currency": "EUR" } },
+        { "description": "USB-C docking station", "quantity": 5, "unitPrice": { "amount": 84.90, "currency": "EUR" } },
+        { "description": "Delivery and installation", "quantity": 1, "unitPrice": { "amount": 120.50, "currency": "EUR" } }
+      ],
+      "approvedTotal": { "amount": 2420.00, "currency": "EUR" }
+    }
+  ],
+  "autoApproveLimits": [
+    { "amount": 5000.00, "currency": "EUR" },
+    { "amount": 5000.00, "currency": "USD" }
+  ]
+}

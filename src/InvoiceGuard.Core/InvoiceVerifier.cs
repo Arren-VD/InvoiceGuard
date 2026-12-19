@@ -170,7 +170,7 @@ public sealed class InvoiceVerifier(GuardedModelCaller caller, InvoiceGuardOptio
         [
             .. checks,
             .. mismatches.Select(ToIssue),
-            new("verification", $"The model check did not complete: {error}", IssueSeverity.Error),
+            new("verification", $"The model check did not complete: {error}", IssueSeverity.Error, IssueSource.Model),
         ];
         return new VerificationOutcome(status, new VerificationResult(issues), mismatches,
             findings?.SuspiciousText ?? [], error);
@@ -179,7 +179,8 @@ public sealed class InvoiceVerifier(GuardedModelCaller caller, InvoiceGuardOptio
     private static VerificationIssue ToIssue(ExtractionMismatch m) => new(
         m.Field,
         $"Extracted {m.ExtractedValue ?? "null"}, document shows {m.DocumentValue ?? "nothing"}: {m.Explanation}",
-        IssueSeverity.Error);
+        IssueSeverity.Error,
+        IssueSource.Model);
 
     private static string BuildUserText(Invoice invoice)
     {
