@@ -7,8 +7,10 @@ public sealed record VendorEmailDraft(string? To, string Subject, string Body);
 
 /// <summary>
 /// Drafts the follow-up email for an escalated invoice. It is only a draft: nothing in the product sends email
-/// (SEC-6). Plain template, no model call, so invoice text can't steer what the email says. Only reasons the vendor
-/// can fix go into it; internal ones (approval limits, suspicious text, our own failures) never do.
+/// (SEC-6). Plain template, no model call. The wording comes from the reason code alone (a fixed sentence per code),
+/// so invoice text and internal amounts never reach the body. The only invoice-derived text is the invoice number,
+/// stripped of control characters and capped in length. Only reasons the vendor can fix go into it; internal ones
+/// (approval limits, suspicious text, our own failures) never do.
 /// </summary>
 public static class VendorEmailDrafter
 {
@@ -21,6 +23,24 @@ public static class VendorEmailDrafter
         ReasonCode.OverPoTotal,
     };
 
+    private const int MaxReferenceLength = 40;
+
+    private static string? VendorSentence(ReasonCode code) => code switch
+    {
+        ReasonCode.DocumentProblem => "The invoice has missing or inconsistent details.",
+        ReasonCode.MissingPoNumber => "The invoice does not quote a purchase order number.",
+        ReasonCode.UnknownPo => "We could not find the purchase order quoted on the invoice.",
+        ReasonCode.CurrencyMismatch => "The invoice currency does not match the purchase order.",
+        ReasonCode.OverPoTotal => "The invoice total is higher than the purchase order allows.",
+        _ => null,
+    };
+
+    private static string Sanitise(string value)
+    {
+        var clean = new string(value.Where(c => !char.IsControl(c)).ToArray()).Trim();
+        return clean.Length > MaxReferenceLength ? clean[..MaxReferenceLength] : clean;
+    }
+
     /// <summary>Returns a draft, or null when the decision is an approval or has nothing the vendor can fix.</summary>
     public static VendorEmailDraft? Draft(Decision decision, Invoice? invoice, Vendor? vendor)
     {
@@ -32,14 +52,15 @@ public static class VendorEmailDrafter
         if (fixable.Count == 0)
             return null;
 
-        var reference = string.IsNullOrWhiteSpace(invoice.InvoiceNumber) ? "your recent invoice" : $"invoice {invoice.InvoiceNumber}";
+        var number = invoice.InvoiceNumber is null ? "" : Sanitise(invoice.InvoiceNumber);
+        var reference = number.Length == 0 ? "your recent invoice" : $"invoice {number}";
         var body = new StringBuilder();
         body.AppendLine(vendor is null ? "Hello," : $"Hello {vendor.Name},");
         body.AppendLine();
         body.AppendLine($"We could not process {reference} yet, because of the following:");
         body.AppendLine();
-        foreach (var reason in fixable)
-            body.AppendLine($"- {reason.Message}");
+        foreach (var code in fixable.Select(r => r.Code).Distinct())
+            body.AppendLine($"- {VendorSentence(code)}");
         body.AppendLine();
         body.AppendLine("Could you send a corrected invoice, or reply with the missing details?");
         body.AppendLine();
