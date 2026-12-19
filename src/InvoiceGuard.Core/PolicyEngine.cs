@@ -101,9 +101,12 @@ public static class PolicyEngine
         {
             if (!vendor.IsApproved)
                 add(ReasonCode.VendorNotApproved, $"Vendor {vendor.VendorId} is not an approved vendor.");
-            var invoiceVat = SqlitePoDatabase.VatKey(invoice.VendorVatId);
-            var knownVat = SqlitePoDatabase.VatKey(vendor.VatId);
-            if (invoiceVat is not null && knownVat is not null && !string.Equals(invoiceVat, knownVat, StringComparison.Ordinal))
+            var invoiceVat = VatIds.Key(invoice.VendorVatId);
+            var knownVat = VatIds.Key(vendor.VatId);
+            if (knownVat is not null && invoiceVat is null)
+                add(ReasonCode.VendorMismatch,
+                    $"The invoice shows no VAT id, but vendor {vendor.VendorId} has one on file.");
+            else if (invoiceVat is not null && knownVat is not null && !string.Equals(invoiceVat, knownVat, StringComparison.Ordinal))
                 add(ReasonCode.VendorMismatch,
                     $"The invoice VAT id {invoice.VendorVatId} differs from vendor {vendor.VendorId}'s VAT id on file.");
         }

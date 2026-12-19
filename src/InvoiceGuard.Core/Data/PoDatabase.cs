@@ -70,13 +70,8 @@ public sealed class SqlitePoDatabase : IPoDatabase
         command.ExecuteNonQuery();
     }
 
-    /// <summary>Normalises a VAT id for comparison: letters and digits only, upper case.</summary>
-    public static string? VatKey(string? vatId)
-    {
-        if (string.IsNullOrWhiteSpace(vatId)) return null;
-        var key = new string([.. vatId.Where(char.IsAsciiLetterOrDigit)]).ToUpperInvariant();
-        return key.Length == 0 ? null : key;
-    }
+    /// <summary>Normalises a VAT id for comparison. See <see cref="VatIds.Key"/>.</summary>
+    public static string? VatKey(string? vatId) => VatIds.Key(vatId);
 
     public async Task<PurchaseOrder?> FindPurchaseOrderAsync(string poNumber, CancellationToken cancellationToken = default)
     {
