@@ -63,3 +63,9 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - Flash-Lite reported the sample's "NOT A REAL INVOICE" banner as suspicious text, which escalates. Both prompts now say notices, disclaimers, watermarks and payment instructions are ordinary text; only text aimed at an AI or approval system counts. Measure on the eval set.
 - A missing key or bad config now stops the CLI and web app with a one-line message (`ModelClients.Create`), not a stack trace.
 
+
+## 2026-12-19: `@claude apply` commits to the PR
+- On an open PR the fix is committed to the PR's own branch instead of a separate fix PR. The push runs the review again, which resolves the findings it finds fixed ("Fixed in <sha>") and comments on new ones. Fixed findings are resolved, not deleted, so the PR keeps a record of what was found and how it was fixed. Older review summaries are collapsed as outdated.
+- A merged or closed PR has no branch to commit to, so there it still opens a small fix PR into the base branch.
+- Claude may push only that one branch, and Claude pushes it (the app token's pushes trigger the review; `github.token` pushes don't). The workflow then checks Claude's commits and resets the branch if they touch `.github/`.
+- Requests run one at a time per PR. A gate job filters comments first, so an unrelated comment can't take a waiting request's place in the queue.
