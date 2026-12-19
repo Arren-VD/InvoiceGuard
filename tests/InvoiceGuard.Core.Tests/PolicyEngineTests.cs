@@ -230,8 +230,43 @@ public class PolicyEngineTests
         AssertSingleReason(PolicyEngine.Decide(WithInvoice(GoodInvoice(vat: "BE9999999999"))), ReasonCode.VendorMismatch);
 
     [Fact]
-    public void Decide_InvoiceHasNoVatId_DoesNotMismatch() =>
-        Assert.Equal(DecisionOutcome.AutoApproved, PolicyEngine.Decide(WithInvoice(GoodInvoice(vat: null))).Outcome);
+    public void Decide_InvoiceHasNoVatIdButVendorHasOne_IsVendorMismatch() =>
+        AssertSingleReason(PolicyEngine.Decide(WithInvoice(GoodInvoice(vat: null))), ReasonCode.VendorMismatch);
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("---")]
+    [InlineData(" . - / ")]
+    public void Decide_InvoiceVatIdBlankOrNoAlphanumerics_IsVendorMismatch(string vat) =>
+        AssertSingleReason(PolicyEngine.Decide(WithInvoice(GoodInvoice(vat: vat))), ReasonCode.VendorMismatch);
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData("   ")]
+    [InlineData("---")]
+    public void Decide_BothVatIdsMissing_DoesNotMismatch(string? vendorVat)
+    {
+        var input = WithInvoice(GoodInvoice(vat: null)) with { Vendor = Acme with { VatId = vendorVat } };
+        Assert.Equal(DecisionOutcome.AutoApproved, PolicyEngine.Decide(input).Outcome);
+    }
+
+    [Theory]
+    [InlineData("---")]
+    [InlineData("   ")]
+    public void Decide_VendorVatIdHasNoAlphanumericsAndInvoiceHasVat_DoesNotMismatch(string vendorVat)
+    {
+        var input = GoodInput() with { Vendor = Acme with { VatId = vendorVat } };
+        Assert.Equal(DecisionOutcome.AutoApproved, PolicyEngine.Decide(input).Outcome);
+    }
+
+    [Fact]
+    public void Decide_InvoiceHasNoVatId_AddsExactlyOneVendorMismatchReason()
+    {
+        var d = PolicyEngine.Decide(WithInvoice(GoodInvoice(vat: "---")));
+        Assert.Equal(1, d.Reasons.Count(r => r.Code == ReasonCode.VendorMismatch));
+    }
 
     [Fact]
     public void Decide_VendorHasNoVatId_DoesNotMismatch() =>
