@@ -173,4 +173,30 @@ public class InvoiceGuardOptionsTests
         var o = TestOptions.Valid(); o.AmountTolerance = 0m;
         o.Validate();
     }
+
+    [Theory]
+    [InlineData("anthropic")]
+    [InlineData("gemini")]
+    public void Validate_AllowedProvider_DoesNotThrow(string provider)
+    {
+        var o = TestOptions.Valid(); o.Provider = provider;
+        o.Validate();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Gemini")]
+    [InlineData("openai")]
+    public void Validate_UnknownProvider_ThrowsNamingProvider(string provider)
+    {
+        var o = TestOptions.Valid(); o.Provider = provider;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Provider", ex.Message);
+    }
+
+    [Fact]
+    public void AllowedProviders_Always_ContainsExactlyAnthropicAndGemini()
+    {
+        Assert.Equal(["anthropic", "gemini"], InvoiceGuardOptions.AllowedProviders.Order(StringComparer.Ordinal));
+    }
 }

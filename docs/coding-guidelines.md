@@ -55,9 +55,9 @@ comment or the PR description. **may** = allowed, your call.
 - **ARC-1** Dependencies point inward: `Cli` and `McpServer` depend on `Core`; `Core` depends on neither. `Core`
   never touches the console, `Environment`, command-line args or config files; hosts read config and pass
   `InvoiceGuardOptions` in.
-- **ARC-2** The Anthropic SDK is used only in `AI/AnthropicModelClient.cs`. Everything else talks to
+- **ARC-2** Each model SDK is used only in its client (`AI/AnthropicModelClient.cs`, `AI/GeminiModelClient.cs`). Everything else talks to
   `IModelClient`. SQLite is used only in the data and audit classes.
-- **ARC-3** Every Claude call goes through `GuardedModelCaller`. No other class calls `IModelClient` directly.
+- **ARC-3** Every model call goes through `GuardedModelCaller`. No other class calls `IModelClient` directly.
 - **ARC-4** The pipeline is fixed: extract, verify, at most one re-extraction, decide. No loops that let a model
   choose the next step.
 - **ARC-5** Only `PolicyEngine` creates a `Decision`. Model output can add `VerificationIssue`s; it can never set
@@ -176,7 +176,7 @@ The product rules in `AGENTS.md` ("Rules for the product's AI calls") apply. In 
 - **SEC-5** No `Process.Start`, dynamic code, reflection-based deserialisation of untrusted types, or
   `BinaryFormatter`. `System.Text.Json` only, without polymorphic type handling on input.
 - **SEC-6** The vendor email is only drafted. Nothing in the product sends email or calls an outside service
-  other than the Claude API.
+  other than the configured model API (Gemini or Claude).
 - **SEC-7** Only synthetic invoices in the repo. No real names, addresses, VAT ids or bank details in tests,
   fixtures or evals.
 - **SEC-8** Check dependencies with `dotnet list package --vulnerable` when adding or updating a package.
