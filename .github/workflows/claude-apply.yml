@@ -1,9 +1,13 @@
 name: Claude apply fix
 
 # Reply "@claude apply" to a Claude review finding (inline comment on Files changed) to get a fix PR for it.
-# A PR conversation comment that starts with "@claude apply" applies every Claude review finding on that PR:
+# A PR conversation comment with "@claude apply" applies every Claude review finding on that PR:
 # the inline ones, and the top-level ones the review posts for lines outside the diff (they start with a
-# severity tag such as "[Major]"). Any text after the phrase is passed on as extra instructions.
+# severity tag such as "[Major]"). The phrase can be anywhere in the comment; the rest of the comment is
+# passed on as extra instructions. Quoted lines ("> ...") are ignored.
+#
+# The run reacts with a rocket on the comment when it starts, and replies on the PR if it fails, so a
+# request never ends silently.
 #
 # No concurrency group: each run works on its own branch (claude/fix-pr<N>-<run id>), so two requests can run
 # side by side, and an unrelated comment can never cancel a queued request.
@@ -15,11 +19,12 @@ on:
 
 jobs:
   apply:
-    # Only the repo owner, only comments that start with the phrase (the review summary mentions
-    # "@claude apply" mid-sentence and must not trigger this), and only on pull requests.
+    # Only the repo owner and only on pull requests. The review summary also contains "@claude apply", but
+    # it's written by claude[bot], not the owner, so it can't trigger this. The ctx step then checks that the
+    # phrase is in the owner's own (unquoted) text.
     if: >-
       github.event.comment.author_association == 'OWNER' &&
-      startsWith(github.event.comment.body, '@claude apply') &&
+      contains(github.event.comment.body, '@claude apply') &&
       (github.event_name == 'pull_request_review_comment' || github.event.issue.pull_request)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -37,9 +42,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           IN_REPLY_TO: ${{ github.event.comment.in_reply_to_id }}
+          COMMENT_ID: ${{ github.event.comment.id }}
           COMMENT_BODY: ${{ github.event.comment.body }}
         run: |
           set -euo pipefail
+          # The owner's own words: drop quoted lines, so quoting the review summary doesn't count.
+          own_text=$(printf '%s\n' "$COMMENT_BODY" | tr -d '\r' | grep -v '^[[:space:]]*>' || true)
+          if ! grep -q '@claude apply' <<<"$own_text"; then
+            echo "The phrase is only in quoted text; nothing to do."
+            echo "go=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "go=true" >> "$GITHUB_OUTPUT"
+
+          # Show the request was picked up.
+          if [ "$GITHUB_EVENT_NAME" = "pull_request_review_comment" ]; then
+            reactions="repos/$REPO/pulls/comments/$COMMENT_ID/reactions"
+          else
+            reactions="repos/$REPO/issues/comments/$COMMENT_ID/reactions"
+          fi
+          gh api "$reactions" -f content=rocket > /dev/null || true
+
           pr_json=$(gh pr view "$PR" --repo "$REPO" --json state,headRefName,baseRefName,isCrossRepository)
           state=$(jq -r .state <<<"$pr_json")
 
@@ -80,7 +103,8 @@ jobs:
           fi
           if [ -z "$findings" ]; then echo "::error::No Claude review finding found to apply." >&2; exit 1; fi
 
-          extra=${COMMENT_BODY#@claude apply}
+          # Everything the owner wrote besides the phrase is an extra note, e.g. "We are changing to gemini".
+          extra=$(sed 's/@claude apply//g' <<<"$own_text" | sed '/./,$!d')
           # Random heredoc delimiters: finding text can't end the block early and write its own outputs.
           d1=$(openssl rand -hex 16)
           d2=$(openssl rand -hex 16)
@@ -92,22 +116,26 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - uses: actions/checkout@v6
+        if: steps.ctx.outputs.go == 'true'
         with:
           ref: ${{ steps.ctx.outputs.target }}
           fetch-depth: 0
 
       - name: Create the fix branch
+        if: steps.ctx.outputs.go == 'true'
         env:
           BRANCH: ${{ steps.ctx.outputs.branch }}
         run: git switch -c "$BRANCH"
 
       - uses: actions/setup-dotnet@v5
+        if: steps.ctx.outputs.go == 'true'
         with:
           dotnet-version: "8.0.x"
 
       # The tool allowlist is the real boundary, not the prompt: Claude can push only the one fix branch
       # and open a PR only from that branch into the target. The step after this one checks the result.
       - uses: anthropics/claude-code-action@v1
+        if: steps.ctx.outputs.go == 'true'
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           prompt: |
@@ -146,7 +174,7 @@ jobs:
       # Backstop for what the allowlist can't express: the pushed branch must not touch .github/.
       - name: Reject fix branches that change .github/
         # Only once the ctx step worked; otherwise there is no checkout or branch, and this would add a misleading error.
-        if: always() && steps.ctx.outcome == 'success'
+        if: always() && steps.ctx.outcome == 'success' && steps.ctx.outputs.go == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ steps.ctx.outputs.target }}
@@ -165,3 +193,14 @@ jobs:
             git push origin --delete "$BRANCH"
             exit 1
           fi
+
+      # A request must never end silently: if any step failed, say so on the PR with a link to the run.
+      - name: Report a failed request
+        if: failure()
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh pr comment "$PR" --repo "$REPO" \
+            --body "\`@claude apply\` couldn't finish this request. The reason is in the [workflow run]($RUN_URL)."
