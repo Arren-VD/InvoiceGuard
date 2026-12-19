@@ -61,6 +61,9 @@ jobs:
       - uses: anthropics/claude-code-action@v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          # Fix PRs from `@claude apply` are opened by the Claude app (claude[bot]). Without this the action
+          # refuses to review them ("Workflow initiated by non-human actor"). Only that one bot is allowed.
+          allowed_bots: "claude"
           prompt: |
             REPO: ${{ github.repository }}
             PR NUMBER: ${{ github.event.pull_request.number }}

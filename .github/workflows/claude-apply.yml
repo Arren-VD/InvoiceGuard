@@ -166,10 +166,9 @@ jobs:
             3. Commit with a clear message, then run exactly `git push -u origin ${{ steps.ctx.outputs.branch }}`.
             4. Open the PR with `gh pr create --base ${{ steps.ctx.outputs.target }} --head ${{ steps.ctx.outputs.branch }}`
                plus `--title` and `--body`. The body lists each finding, what you changed, and the build/test counts.
-            5. Reply on the source PR with `gh pr comment ${{ env.PR }}` and the link to the new PR.
           claude_args: |
             --max-turns 40
-            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(dotnet build:*),Bash(dotnet test:*),Bash(git status:*),Bash(git diff:*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin ${{ steps.ctx.outputs.branch }}),Bash(gh pr create --base ${{ steps.ctx.outputs.target }} --head ${{ steps.ctx.outputs.branch }}:*),Bash(gh pr comment ${{ env.PR }}:*)"
+            --allowedTools "Read,Edit,Write,Grep,Glob,Bash(dotnet build:*),Bash(dotnet test:*),Bash(git status:*),Bash(git diff:*),Bash(git add:*),Bash(git commit:*),Bash(git push -u origin ${{ steps.ctx.outputs.branch }}),Bash(gh pr create --base ${{ steps.ctx.outputs.target }} --head ${{ steps.ctx.outputs.branch }}:*)"
 
       # Backstop for what the allowlist can't express: the pushed branch must not touch .github/.
       - name: Reject fix branches that change .github/
@@ -192,6 +191,30 @@ jobs:
             gh pr close "$BRANCH" --comment "Closed automatically: fix branches may not change .github/." || true
             git push origin --delete "$BRANCH"
             exit 1
+          fi
+
+      # Post the result where the request was made: in the finding's own thread for an inline reply, or on
+      # the PR for a conversation comment. Done here rather than by Claude, so it always happens.
+      - name: Link the fix PR
+        if: success() && steps.ctx.outputs.go == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ steps.ctx.outputs.branch }}
+          COMMENT_ID: ${{ github.event.comment.id }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          set -euo pipefail
+          url=$(gh pr list --repo "$REPO" --head "$BRANCH" --state all --json url --jq '.[0].url // empty')
+          if [ -n "$url" ]; then
+            body="Fix PR: $url"
+          else
+            body="\`@claude apply\` finished without opening a fix PR (it may have judged the finding wrong). Details are in the [workflow run]($RUN_URL)."
+          fi
+          if [ "$GITHUB_EVENT_NAME" = "pull_request_review_comment" ]; then
+            gh api "repos/$REPO/pulls/$PR/comments/$COMMENT_ID/replies" -f body="$body" > /dev/null
+          else
+            gh pr comment "$PR" --repo "$REPO" --body "$body"
           fi
 
       # A request must never end silently: if any step failed, say so on the PR with a link to the run.
