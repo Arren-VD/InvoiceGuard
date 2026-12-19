@@ -6,6 +6,7 @@ public static class TestOptions
 
     public static InvoiceGuardOptions Valid(decimal cap = 1m) => new()
     {
+        Provider = "anthropic",
         Model = Model,
         MaxCostPerInvoiceUsd = cap,
         Extractor = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },

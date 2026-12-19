@@ -1,12 +1,18 @@
 namespace InvoiceGuard.Core;
 
-/// <summary>Settings for the product's Claude calls. Bound from config (appsettings.json / environment).</summary>
+/// <summary>Settings for the product's model calls. Bound from config (appsettings.json / environment).</summary>
 public sealed class InvoiceGuardOptions
 {
-    /// <summary>Model id for all Claude calls. Comes from config, never from a literal in code.</summary>
+    /// <summary>Which model API serves the product's calls: "anthropic" or "gemini". The host picks the client from it.</summary>
+    public string Provider { get; set; } = "";
+
+    public static readonly IReadOnlySet<string> AllowedProviders =
+        new HashSet<string>(["anthropic", "gemini"], StringComparer.Ordinal);
+
+    /// <summary>Model id for all model calls. Comes from config, never from a literal in code.</summary>
     public string Model { get; set; } = "";
 
-    /// <summary>Stop and escalate an invoice once its Claude calls have cost this much.</summary>
+    /// <summary>Stop and escalate an invoice once its model calls have cost this much.</summary>
     public decimal MaxCostPerInvoiceUsd { get; set; }
 
     public ModelCallSettings Extractor { get; set; } = new();
@@ -25,6 +31,9 @@ public sealed class InvoiceGuardOptions
     /// <summary>Throws if a setting the pipeline depends on is missing or out of range.</summary>
     public void Validate()
     {
+        if (!AllowedProviders.Contains(Provider))
+            throw new InvalidOperationException(
+                $"Config 'Provider' must be one of: {string.Join(", ", AllowedProviders)}.");
         if (string.IsNullOrWhiteSpace(Model))
             throw new InvalidOperationException("Config 'Model' is required.");
         if (MaxCostPerInvoiceUsd <= 0)
