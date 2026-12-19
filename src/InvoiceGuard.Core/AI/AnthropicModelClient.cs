@@ -17,7 +17,8 @@ public sealed class AnthropicModelClient(AnthropicClient client) : IModelClient
     // fallback model, the API re-serves the request on that model inside the same call.
     private const string ServerSideFallbackBeta = "server-side-fallback-2026-07-01";
 
-    public AnthropicModelClient() : this(new AnthropicClient()) { }
+    /// <summary>The default client. <paramref name="requestTimeout"/> bounds each HTTP attempt.</summary>
+    public AnthropicModelClient(TimeSpan requestTimeout) : this(new AnthropicClient { Timeout = requestTimeout }) { }
 
     public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken = default)
     {

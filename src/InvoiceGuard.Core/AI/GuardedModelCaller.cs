@@ -51,9 +51,23 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
         {
             response = await client.CompleteAsync(request, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var apiError = $"{ex.GetType().Name}: {ex.Message}";
+            // Cancelled by the caller (Ctrl+C, a closed browser tab, the per-invoice deadline). The call may still
+            // be billed, so it goes on record before the cancellation continues. CancellationToken.None: the
+            // caller's token is already cancelled and would skip the write.
+            await TryAuditAsync(new ModelCallAudit(
+                _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
+                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: "cancelled"),
+                CancellationToken.None);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // An OperationCanceledException the caller didn't ask for is the SDK's per-attempt timeout.
+            var apiError = ex is OperationCanceledException
+                ? $"The model call timed out after the SDK's retries ({ex.GetType().Name})."
+                : $"{ex.GetType().Name}: {ex.Message}";
             var auditError = await TryAuditAsync(new ModelCallAudit(
                 _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
                 0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: $"api_error: {ex.GetType().Name}"),

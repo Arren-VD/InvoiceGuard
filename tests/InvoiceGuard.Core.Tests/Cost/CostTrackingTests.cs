@@ -90,6 +90,24 @@ public class CostTrackingTests
     }
 
     [Fact]
+    public void Start_UsesMaxSecondsPerInvoiceAsTimeLimit()
+    {
+        var o = TestOptions.Valid();
+        o.MaxSecondsPerInvoice = 90;
+        Assert.Equal(TimeSpan.FromSeconds(90), InvoiceRun.Start(o).TimeLimit);
+    }
+
+    [Fact]
+    public void TimeLimit_NotGiven_IsNull() => Assert.Null(new InvoiceRun("r", 1m).TimeLimit);
+
+    [Fact]
+    public void TimeLimit_Given_IsKept()
+    {
+        var run = new InvoiceRun("r", 1m, TimeSpan.FromMilliseconds(250));
+        Assert.Equal(TimeSpan.FromMilliseconds(250), run.TimeLimit);
+    }
+
+    [Fact]
     public void EstimateUsd_KnownModel_SumsAllFourKinds()
     {
         var usage = new TokenUsage(1_000_000, 2_000_000, 1_000_000, 1_000_000);

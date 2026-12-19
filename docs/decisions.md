@@ -50,3 +50,8 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - Local demo only: binds to localhost, no login. A required `X-InvoiceGuard` header blocks cross-site uploads (a custom header forces a CORS preflight, which the app never grants), so another website can't spend model credit through the browser.
 - Uploads are typed by magic bytes (`InvoiceDocument.FromUpload`), never by name or client content type (SEC-2), and capped by config.
 - The page writes invoice data only through `textContent`, never `innerHTML`, because the data is untrusted.
+
+## 2026-12-19: Time limits and progress
+- The Gemini SDK sets no HTTP timeout, so during a Gemini "high demand" spell a call (and its SDK retries) could wait forever and the web page hung. Each attempt now has `RequestTimeoutSeconds` (both SDKs), and each invoice a wall-clock `MaxSecondsPerInvoice`; past it the pipeline escalates as `TimedOut`. Still no retry loop of our own.
+- An `OperationCanceledException` the caller didn't ask for is the SDK timeout: `GuardedModelCaller` records it as an API error. A cancellation the caller asked for writes a `cancelled` audit row, then propagates.
+- The pipeline reports stages through `IProgress<PipelineStage>`. The web API streams them as NDJSON (one line per stage, then the result), and the CLI prints them to stderr. Closing the request cancels the invoice.

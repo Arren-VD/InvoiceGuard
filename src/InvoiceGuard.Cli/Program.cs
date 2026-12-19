@@ -68,8 +68,8 @@ var files = Directory.Exists(args[1])
 
 IModelClient modelClient = options.Provider switch
 {
-    "gemini" => new GeminiModelClient(),
-    "anthropic" => new AnthropicModelClient(),
+    "gemini" => new GeminiModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
+    "anthropic" => new AnthropicModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
     _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
 };
 var audit = new SqliteAuditLog(connectionString);
@@ -99,7 +99,8 @@ foreach (var file in files)
         }
         else
         {
-            var result = await pipeline.ProcessAsync(run, document, cancellationToken);
+            var progress = new StderrProgress(document.FileName, run);
+            var result = await pipeline.ProcessAsync(run, document, progress, cancellationToken);
             Console.Error.WriteLine($"{result.FileName}: {result.Decision.Outcome}" +
                 string.Concat(result.Decision.Reasons.Select(r => $"{Environment.NewLine}  - {r.Code}: {r.Message}")));
             Console.WriteLine(JsonSerializer.Serialize(result, json));
@@ -124,3 +125,10 @@ foreach (var file in files)
     }
 }
 return exitCode;
+
+/// <summary>Writes each pipeline stage to stderr as it starts, so a slow model call doesn't look like a hang.</summary>
+internal sealed class StderrProgress(string fileName, InvoiceRun run) : IProgress<PipelineStage>
+{
+    public void Report(PipelineStage value) =>
+        Console.Error.WriteLine($"{fileName}: {value}... ({run.SpentUsd:0.0000} USD so far)");
+}

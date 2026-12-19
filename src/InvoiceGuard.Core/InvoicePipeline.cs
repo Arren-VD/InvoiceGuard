@@ -18,10 +18,14 @@ public sealed record PipelineResult(
     VendorEmailDraft? EmailDraft,
     decimal CostUsd);
 
+/// <summary>Where an invoice is in the pipeline. Reported through <see cref="IProgress{T}"/> for UIs and logs.</summary>
+public enum PipelineStage { Extracting, Verifying, ReExtracting, ReVerifying, Deciding }
+
 /// <summary>
 /// The fixed pipeline (ARC-4): extract, verify, at most one re-extraction (and its verification) when the
 /// verifier finds mismatches, then <see cref="PolicyEngine"/> decides. Every decision goes to the audit log.
 /// Anything that goes wrong escalates the invoice (ERR-4); this method is the per-invoice boundary (ERR-5).
+/// An invoice that runs past <see cref="InvoiceRun.TimeLimit"/> is stopped and escalated as <see cref="ReasonCode.TimedOut"/>.
 /// </summary>
 public sealed class InvoicePipeline(
     InvoiceExtractor extractor,
@@ -32,11 +36,20 @@ public sealed class InvoicePipeline(
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
-    public async Task<PipelineResult> ProcessAsync(
-        InvoiceRun run, InvoiceDocument document, CancellationToken cancellationToken = default)
+    public Task<PipelineResult> ProcessAsync(
+        InvoiceRun run, InvoiceDocument document, CancellationToken cancellationToken = default) =>
+        ProcessAsync(run, document, progress: null, cancellationToken);
+
+    public async Task<PipelineResult> ProcessAsync(InvoiceRun run, InvoiceDocument document,
+        IProgress<PipelineStage>? progress, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(run);
         ArgumentNullException.ThrowIfNull(document);
+
+        using var deadline = run.TimeLimit is { } limit
+            ? new CancellationTokenSource(limit, _clock)
+            : new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, deadline.Token);
 
         var extraction = ExtractionResult.Fail(ExtractionStatus.Failed, "Not started.");
         VerificationOutcome? verification = null;
@@ -46,10 +59,19 @@ public sealed class InvoicePipeline(
         try
         {
             (extraction, verification, reExtracted, var suspicious) =
-                await ExtractAndVerifyAsync(run, document, cancellationToken);
+                await ExtractAndVerifyAsync(run, document, progress, linked.Token);
+            progress?.Report(PipelineStage.Deciding);
             PolicyInput input;
-            (input, vendor) = await BuildPolicyInputAsync(extraction, verification, suspicious, cancellationToken);
+            (input, vendor) = await BuildPolicyInputAsync(extraction, verification, suspicious, linked.Token);
             decision = PolicyEngine.Decide(input);
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            var seconds = run.TimeLimit?.TotalSeconds ?? 0;
+            if (extraction.Invoice is null)
+                extraction = ExtractionResult.Fail(ExtractionStatus.Failed, "Stopped by the time limit before extraction finished.");
+            decision = PolicyEngine.Escalate(ReasonCode.TimedOut,
+                $"Stopped after the {seconds:0} s time limit; the model API was too slow. Try again later.");
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -64,25 +86,29 @@ public sealed class InvoicePipeline(
     }
 
     private async Task<(ExtractionResult, VerificationOutcome?, bool, IReadOnlyList<string>)> ExtractAndVerifyAsync(
-        InvoiceRun run, InvoiceDocument document, CancellationToken cancellationToken)
+        InvoiceRun run, InvoiceDocument document, IProgress<PipelineStage>? progress, CancellationToken cancellationToken)
     {
         var suspicious = new List<string>();
+        progress?.Report(PipelineStage.Extracting);
         var extraction = await extractor.ExtractAsync(run, document, cancellationToken: cancellationToken);
         suspicious.AddRange(extraction.SuspiciousText);
         if (extraction.Status != ExtractionStatus.Succeeded || extraction.Invoice is null)
             return (extraction, null, false, Distinct(suspicious));
 
+        progress?.Report(PipelineStage.Verifying);
         var verification = await verifier.VerifyAsync(run, document, extraction.Invoice, cancellationToken);
         suspicious.AddRange(verification.SuspiciousText);
         if (!verification.NeedsReExtraction || run.IsOverCap)
             return (extraction, verification, false, Distinct(suspicious));
 
         // The one allowed re-extraction. Its result is verified once more; there is no second retry.
+        progress?.Report(PipelineStage.ReExtracting);
         var second = await extractor.ExtractAsync(run, document, verification.BuildCorrectionHint(), cancellationToken);
         suspicious.AddRange(second.SuspiciousText);
         if (second.Status != ExtractionStatus.Succeeded || second.Invoice is null)
             return (second, verification, true, Distinct(suspicious));
 
+        progress?.Report(PipelineStage.ReVerifying);
         var secondVerification = await verifier.VerifyAsync(run, document, second.Invoice, cancellationToken);
         suspicious.AddRange(secondVerification.SuspiciousText);
         return (second, secondVerification, true, Distinct(suspicious));

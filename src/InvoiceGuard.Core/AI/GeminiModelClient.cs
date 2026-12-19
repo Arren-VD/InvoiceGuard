@@ -33,7 +33,15 @@ public sealed class GeminiModelClient(Client client) : IModelClient
         HttpStatusCodes = [408, 429, 500, 502, 503, 504],
     };
 
-    public GeminiModelClient() : this(new Client(httpOptions: new HttpOptions { RetryOptions = RetryOptions })) { }
+    /// <summary>The default client. <paramref name="requestTimeout"/> bounds each HTTP attempt; the SDK has no timeout of its own.</summary>
+    public GeminiModelClient(TimeSpan requestTimeout)
+        : this(new Client(httpOptions: new HttpOptions
+        {
+            RetryOptions = RetryOptions,
+            Timeout = checked((int)requestTimeout.TotalMilliseconds),
+        }))
+    {
+    }
 
     public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken = default)
     {

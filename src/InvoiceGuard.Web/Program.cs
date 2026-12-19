@@ -22,8 +22,8 @@ var connectionString = $"Data Source={section["DatabasePath"] ?? "invoiceguard.d
 builder.Services.AddSingleton(options);
 builder.Services.AddSingleton<IModelClient>(options.Provider switch
 {
-    "gemini" => new GeminiModelClient(),
-    "anthropic" => new AnthropicModelClient(),
+    "gemini" => new GeminiModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
+    "anthropic" => new AnthropicModelClient(TimeSpan.FromSeconds(options.RequestTimeoutSeconds)),
     _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
 });
 builder.Services.AddSingleton<IAuditLog>(new SqliteAuditLog(connectionString));
@@ -45,7 +45,13 @@ if (section["Web:SeedDataPath"] is { Length: > 0 } seedPath)
 
 app.UseDefaultFiles();
 app.UseStaticFiles();
-app.MapGet("/api/health", () => Results.Ok(new { status = "ok", provider = options.Provider, model = options.Model }));
+app.MapGet("/api/health", () => Results.Ok(new
+{
+    status = "ok",
+    provider = options.Provider,
+    model = options.Model,
+    maxSecondsPerInvoice = options.MaxSecondsPerInvoice,
+}));
 app.MapPost("/api/invoices", (HttpRequest request, InvoicePipeline pipeline, ILogger<Program> logger,
         CancellationToken cancellationToken) =>
     InvoiceEndpoint.ProcessAsync(request, pipeline, options, maxUploadBytes, logger, cancellationToken));

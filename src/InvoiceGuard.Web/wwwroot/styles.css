@@ -62,3 +62,11 @@ th:not(:first-child), td:not(:first-child) { text-align: right; }
 .issues li.warning code { color: var(--warn); }
 code { font-size: 12px; background: var(--bg); padding: 2px 6px; border-radius: 4px; margin-right: 4px; }
 pre { white-space: pre-wrap; font-family: inherit; background: var(--bg); padding: 12px; border-radius: 8px; margin: 0; }
+
+button.secondary { background: var(--card); color: var(--text); border: 1px solid var(--border); }
+.stages { list-style: none; padding: 0; margin: 16px 0 8px; display: flex; flex-wrap: wrap; gap: 8px; }
+.stages li { padding: 6px 12px; border-radius: 999px; border: 1px solid var(--border); background: var(--card); font-size: 14px; }
+.stages li.done { color: var(--ok); border-color: var(--ok); }
+.stages li.done::before { content: "✓ "; }
+.stages li.active { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.stages li.active::before { content: "… "; }

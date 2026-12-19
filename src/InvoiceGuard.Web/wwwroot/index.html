@@ -23,6 +23,13 @@
       <p class="note">Synthetic invoices only: the free model tier may keep what you upload.</p>
     </form>
 
+    <div id="progress" hidden>
+      <ol class="stages" id="stages"></ol>
+      <p class="muted"><span id="elapsed">0 s</span> · <span id="spent">$0.0000</span> spent so far.
+        A busy model API can take a minute per call; the run stops itself after <span id="limit">a few minutes</span>.</p>
+      <button type="button" id="cancel" class="secondary">Cancel</button>
+    </div>
+
     <p id="status" role="status"></p>
 
     <section id="result" hidden>

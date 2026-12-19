@@ -1,10 +1,16 @@
+using System.Text.Json;
+using System.Threading.Channels;
 using InvoiceGuard.Core;
 using InvoiceGuard.Core.AI;
 using InvoiceGuard.Core.Cost;
 
 namespace InvoiceGuard.Web;
 
-/// <summary>POST /api/invoices: one uploaded invoice through the full pipeline.</summary>
+/// <summary>
+/// POST /api/invoices: one uploaded invoice through the full pipeline. The answer streams as NDJSON: one
+/// <c>{"type":"stage"}</c> line per pipeline stage while it runs, then one <c>{"type":"result"}</c> line. Closing the
+/// request cancels the invoice, so no further model calls are made.
+/// </summary>
 public static class InvoiceEndpoint
 {
     /// <summary>
@@ -41,11 +47,73 @@ public static class InvoiceEndpoint
             return Problem(StatusCodes.Status415UnsupportedMediaType,
                 "That file isn't a PDF, PNG, JPEG, WebP or GIF (checked by its content, not its name).");
 
-        var run = InvoiceRun.Start(options);
-        var result = await pipeline.ProcessAsync(run, document, cancellationToken);
-        logger.LogInformation("Run {RunId} for {FileName}: {Outcome}, {CostUsd} USD",
-            result.RunId, result.FileName, result.Decision.Outcome, result.CostUsd);
-        return Results.Ok(result);
+        return new StreamedRun(pipeline, InvoiceRun.Start(options), document, logger);
+    }
+
+    /// <summary>Runs the pipeline while writing each stage, then the result, as one JSON line.</summary>
+    private sealed class StreamedRun(InvoicePipeline pipeline, InvoiceRun run, InvoiceDocument document, ILogger logger)
+        : IResult
+    {
+        public async Task ExecuteAsync(HttpContext httpContext)
+        {
+            var cancellationToken = httpContext.RequestAborted;
+            var json = httpContext.RequestServices
+                .GetRequiredService<Microsoft.Extensions.Options.IOptions<Microsoft.AspNetCore.Http.Json.JsonOptions>>()
+                .Value.SerializerOptions;
+            var response = httpContext.Response;
+            response.ContentType = "application/x-ndjson";
+            response.Headers.CacheControl = "no-store";
+
+            // Progress callbacks only queue the stage; this method alone writes to the response.
+            var stages = Channel.CreateUnbounded<PipelineStage>();
+            var progress = new ChannelProgress(stages.Writer);
+            logger.LogInformation("Run {RunId}: processing {FileName}", run.RunId, document.FileName);
+            var writing = WriteStagesAsync(stages.Reader, response, json, cancellationToken);
+
+            try
+            {
+                PipelineResult result;
+                try
+                {
+                    result = await pipeline.ProcessAsync(run, document, progress, cancellationToken);
+                }
+                finally
+                {
+                    stages.Writer.TryComplete();
+                    await writing;
+                }
+
+                logger.LogInformation("Run {RunId}: {Outcome}, {CostUsd} USD. {Reasons}", run.RunId,
+                    result.Decision.Outcome, result.CostUsd, string.Join("; ", result.Decision.Reasons.Select(r => r.Code)));
+                await WriteLineAsync(response, new { type = "result", result }, json, cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                logger.LogWarning("Run {RunId}: the browser closed the request; processing was cancelled.", run.RunId);
+            }
+        }
+
+        private async Task WriteStagesAsync(ChannelReader<PipelineStage> stages, HttpResponse response,
+            JsonSerializerOptions json, CancellationToken cancellationToken)
+        {
+            await foreach (var stage in stages.ReadAllAsync(cancellationToken))
+            {
+                logger.LogInformation("Run {RunId}: {Stage} ({SpentUsd} USD so far)", run.RunId, stage, run.SpentUsd);
+                await WriteLineAsync(response, new { type = "stage", stage, costUsd = run.SpentUsd }, json, cancellationToken);
+            }
+        }
+
+        private static async Task WriteLineAsync(
+            HttpResponse response, object line, JsonSerializerOptions json, CancellationToken cancellationToken)
+        {
+            await response.WriteAsync(JsonSerializer.Serialize(line, json) + "\n", cancellationToken);
+            await response.Body.FlushAsync(cancellationToken);
+        }
+    }
+
+    private sealed class ChannelProgress(ChannelWriter<PipelineStage> writer) : IProgress<PipelineStage>
+    {
+        public void Report(PipelineStage value) => writer.TryWrite(value);
     }
 
     private static IResult TooLarge(long maxUploadBytes) =>

@@ -9,6 +9,8 @@ public static class TestOptions
         Provider = "anthropic",
         Model = Model,
         MaxCostPerInvoiceUsd = cap,
+        RequestTimeoutSeconds = 60,
+        MaxSecondsPerInvoice = 300,
         Extractor = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },
         Verifier = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },
         AmountTolerance = 0.01m,
