@@ -1,0 +1,56 @@
+{
+  "file": "11-over-approval-limit.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "OverApprovalLimit"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1108",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-60001",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Ergonomic office chair, model ZX-1",
+        "quantity": 30,
+        "unitPrice": {
+          "amount": 189,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 5670,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Standing desk frame, dual motor",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 349.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 2097,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 7767,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 1631.07,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 9398.07,
+      "currency": "EUR"
+    }
+  }
+}

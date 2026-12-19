@@ -76,6 +76,21 @@ flowchart LR
 Every model call is logged to an append-only SQLite audit table, with model, tokens, latency and estimated cost. Each
 invoice has a cost cap and a time limit. Hitting either escalates the invoice.
 
+## Accuracy
+
+An [eval set](evals/README.md) of 11 synthetic invoices covers clean invoices, a PNG image and every main escalation
+rule, including a prompt-injection attempt. Latest run with Gemini 3.5 Flash-Lite ([details](evals/results.md)):
+
+| Measure | Score |
+| --- | --- |
+| Extracted fields correct | 225/225 (100%) |
+| Decision correct (approve or escalate) | 11/11 |
+| Decision and reason codes exactly right | 11/11 |
+| Model cost for the whole run | $0.023 |
+
+The set is small and the invoices are clean digital documents. It shows the pipeline works end to end, not how it does
+on messy real-world scans.
+
 ## Guardrails
 
 - **The model never approves.** It can only flag issues, and plain code makes the decision.
@@ -95,6 +110,7 @@ invoice has a cost cap and a time limit. Hitting either escalates the invoice.
 | [`src/InvoiceGuard.Cli`](src/InvoiceGuard.Cli) | `seed`, `extract` and `process` for a file or a folder |
 | [`tests/InvoiceGuard.Core.Tests`](tests/InvoiceGuard.Core.Tests) | xUnit tests with fake model clients and recorded responses |
 | [`samples`](samples) | A synthetic invoice and demo seed data |
+| [`evals`](evals) | Labelled synthetic invoices, the eval runner and the latest score |
 
 Stack: C# on .NET 8, `Google.GenAI` for Gemini, the Anthropic C# SDK for Claude, `Microsoft.Data.Sqlite` and xUnit.
 
