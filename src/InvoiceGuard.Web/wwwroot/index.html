@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>InvoiceGuard</title>
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header>
+    <h1>InvoiceGuard</h1>
+    <p class="tagline">Upload an invoice. Two AI agents extract and check it; plain code decides.</p>
+    <p class="model" id="model"></p>
+  </header>
+
+  <main>
+    <form id="upload">
+      <label class="drop" id="drop">
+        <input type="file" id="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" required>
+        <span id="drop-text">Drop a PDF or image here, or click to choose</span>
+      </label>
+      <button type="submit" id="submit">Process invoice</button>
+      <p class="note">Synthetic invoices only: the free model tier may keep what you upload.</p>
+    </form>
+
+    <div id="progress" hidden>
+      <ol class="stages" id="stages"></ol>
+      <p class="muted"><span id="elapsed">0 s</span> · <span id="spent">$0.0000</span> spent so far.
+        A busy model API can take a minute per call; the run stops itself after <span id="limit">a few minutes</span>.</p>
+      <button type="button" id="cancel" class="secondary">Cancel</button>
+    </div>
+
+    <p id="status" role="status"></p>
+
+    <section id="result" hidden>
+      <div class="decision" id="decision"></div>
+      <ul class="reasons" id="reasons"></ul>
+
+      <div class="grid">
+        <article>
+          <h2>Extracted fields</h2>
+          <dl id="fields"></dl>
+        </article>
+        <article>
+          <h2>Run</h2>
+          <dl id="run"></dl>
+        </article>
+      </div>
+
+      <article id="lines-box">
+        <h2>Line items</h2>
+        <table>
+          <thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>VAT</th><th>Line total</th></tr></thead>
+          <tbody id="lines"></tbody>
+        </table>
+      </article>
+
+      <article>
+        <h2>Verification issues</h2>
+        <ul class="issues" id="issues"></ul>
+      </article>
+
+      <article id="email-box" hidden>
+        <h2>Draft email to the vendor <span class="muted">(not sent)</span></h2>
+        <p class="muted" id="email-to"></p>
+        <p><strong id="email-subject"></strong></p>
+        <pre id="email-body"></pre>
+      </article>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>

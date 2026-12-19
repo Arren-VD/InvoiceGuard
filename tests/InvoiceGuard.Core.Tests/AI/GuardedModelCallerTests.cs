@@ -113,12 +113,130 @@ public class GuardedModelCallerTests
     }
 
     [Fact]
-    public async Task CallAsync_ClientThrowsCancellation_Propagates()
+    public async Task CallAsync_CallerCancels_PropagatesAndRecordsCancelledCall()
     {
         var run = new InvoiceRun("r", 1m);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
-            Caller(FakeModelClient.Throwing(new OperationCanceledException())).CallAsync(run, "extractor", Request()));
-        Assert.Empty(_audit.Entries);
+            Caller(FakeModelClient.Throwing(new OperationCanceledException(cts.Token)))
+                .CallAsync(run, "extractor", Request(), cts.Token));
+        Assert.Equal("cancelled", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_CallerCancels_CancelledRowHasZeroTokensAndCost()
+    {
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            Caller(FakeModelClient.Throwing(new OperationCanceledException(cts.Token)))
+                .CallAsync(new InvoiceRun("run-9", 1m), "verifier", Request(), cts.Token));
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.Equal("run-9", row.RunId);
+        Assert.Equal("verifier", row.Agent);
+        Assert.Equal(0, row.InputTokens);
+        Assert.Equal(0, row.OutputTokens);
+        Assert.Equal(0, row.CacheCreationInputTokens);
+        Assert.Equal(0, row.CacheReadInputTokens);
+        Assert.Equal(0m, row.EstimatedCostUsd);
+    }
+
+    [Fact]
+    public async Task CallAsync_CallerCancels_WritesAuditRowWithUncancelledToken()
+    {
+        var log = new TokenRecordingAuditLog();
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CallerWith(FakeModelClient.Throwing(new OperationCanceledException(cts.Token)), log)
+                .CallAsync(new InvoiceRun("r", 1m), "extractor", Request(), cts.Token));
+
+        Assert.False(log.TokenWasCancelled);
+        Assert.Equal(1, log.Writes);
+    }
+
+    [Fact]
+    public async Task CallAsync_CallerCancelsAndAuditWriteFails_StillThrowsCancellation()
+    {
+        var log = new ThrowingAuditLog(new InvalidOperationException("db locked"));
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            CallerWith(FakeModelClient.Throwing(new OperationCanceledException(cts.Token)), log)
+                .CallAsync(new InvoiceRun("r", 1m), "extractor", Request(), cts.Token));
+
+        Assert.Equal(1, log.Attempts);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientTimesOutWithoutCallerCancel_ReturnsApiErrorMentioningTimeout()
+    {
+        var result = await Caller(FakeModelClient.Throwing(new OperationCanceledException()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.ApiError, result.Status);
+        Assert.Null(result.Response);
+        Assert.Contains("timed out", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientTimesOutWithoutCallerCancel_AuditsApiErrorRowWithZeroCost()
+    {
+        var run = new InvoiceRun("r", 1m);
+
+        await Caller(FakeModelClient.Throwing(new OperationCanceledException())).CallAsync(run, "extractor", Request());
+
+        var row = Assert.Single(_audit.Entries);
+        Assert.StartsWith("api_error", row.Outcome);
+        Assert.Equal(0m, row.EstimatedCostUsd);
+        Assert.Equal(0m, run.SpentUsd);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientThrowsTaskCanceledWithoutCallerCancel_ReturnsApiErrorMentioningTimeout()
+    {
+        var result = await Caller(FakeModelClient.Throwing(new TaskCanceledException("attempt timed out")))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.ApiError, result.Status);
+        Assert.Contains("timed out", result.Error);
+        Assert.StartsWith("api_error", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_TimeoutAndAuditWriteFails_ReturnsApiErrorMentioningTimeoutAndAudit()
+    {
+        var log = new ThrowingAuditLog(new InvalidOperationException("db locked"));
+
+        var result = await CallerWith(FakeModelClient.Throwing(new OperationCanceledException()), log)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.ApiError, result.Status);
+        Assert.Contains("timed out", result.Error);
+        Assert.Contains("db locked", result.Error);
+    }
+
+    private sealed class TokenRecordingAuditLog : IAuditLog
+    {
+        public int Writes { get; private set; }
+        public bool TokenWasCancelled { get; private set; }
+
+        public Task RecordModelCallAsync(ModelCallAudit entry, CancellationToken cancellationToken = default)
+        {
+            Writes++;
+            TokenWasCancelled = cancellationToken.IsCancellationRequested;
+            return Task.CompletedTask;
+        }
+
+        public Task RecordDecisionAsync(DecisionAudit entry, CancellationToken cancellationToken = default) =>
+            Task.CompletedTask;
+
+        public Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default) =>
+            Task.FromResult(false);
     }
 
     private static GuardedModelCaller CallerWith(IModelClient c, IAuditLog log) => new(c, log, TestOptions.Valid());
@@ -404,5 +522,107 @@ public class GuardedModelCallerTests
             .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
 
         Assert.Contains(nameof(InvalidOperationException), result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientThrowsModelApiException_ErrorIsShortMessageWithoutTypeName()
+    {
+        var ex = new ModelApiException(ModelErrorKind.QuotaExhausted, "Daily quota used up.", "429 RESOURCE_EXHAUSTED: {raw}");
+
+        var result = await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal(CallStatus.ApiError, result.Status);
+        Assert.Equal("Daily quota used up.", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_ClientThrowsModelApiException_AuditOutcomeHasKindAndDetail()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Overloaded, "busy", "503 UNAVAILABLE: high demand");
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Overloaded: 503 UNAVAILABLE: high demand", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionDetailTooLong_AuditOutcomeCutsDetailTo1000PlusEllipsis()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Other, "short", new string('d', 1500));
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Other: " + new string('d', 1000) + "...", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionDetailExactly1000_AuditOutcomeNotCut()
+    {
+        var ex = new ModelApiException(ModelErrorKind.Other, "short", new string('d', 1000));
+
+        await Caller(FakeModelClient.Throwing(ex)).CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: Other: " + new string('d', 1000), Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithLongMessage_ErrorCutTo300PlusEllipsis()
+    {
+        var result = await Caller(FakeModelClient.Throwing(new HttpRequestException(new string('m', 400))))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("HttpRequestException: " + new string('m', 300) + "...", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithLongMessage_AuditOutcomeCutTo1000PlusEllipsis()
+    {
+        await Caller(FakeModelClient.Throwing(new HttpRequestException(new string('m', 1200))))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: HttpRequestException: " + new string('m', 1000) + "...", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_GenericExceptionWithShortMessage_AuditOutcomeHasTypeAndMessage()
+    {
+        await Caller(FakeModelClient.Throwing(new HttpRequestException("boom")))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Equal("api_error: HttpRequestException: boom", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_Timeout_ErrorMentionsConfiguredRequestTimeout()
+    {
+        _options.RequestTimeoutSeconds = 45;
+
+        var result = await Caller(FakeModelClient.Throwing(new OperationCanceledException()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.Contains("timed out", result.Error);
+        Assert.Contains("45", result.Error);
+    }
+
+    [Fact]
+    public async Task CallAsync_Timeout_AuditOutcomeStartsWithApiErrorTimeout()
+    {
+        await Caller(FakeModelClient.Throwing(new TaskCanceledException()))
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.StartsWith("api_error: timeout", Assert.Single(_audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task CallAsync_ModelApiExceptionAndAuditFails_ErrorKeepsShortMessageAndMentionsAudit()
+    {
+        var log = new ThrowingAuditLog(new InvalidOperationException("db locked"));
+        var ex = new ModelApiException(ModelErrorKind.RateLimited, "Slow down.", "429");
+
+        var result = await CallerWith(FakeModelClient.Throwing(ex), log)
+            .CallAsync(new InvoiceRun("r", 1m), "extractor", Request());
+
+        Assert.StartsWith("Slow down.", result.Error);
+        Assert.Contains("db locked", result.Error);
     }
 }

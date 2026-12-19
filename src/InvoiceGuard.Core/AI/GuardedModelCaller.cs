@@ -51,12 +51,34 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
         {
             response = await client.CompleteAsync(request, cancellationToken);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            var apiError = $"{ex.GetType().Name}: {ex.Message}";
+            // Cancelled by the caller (Ctrl+C, a closed browser tab, the per-invoice deadline). The call may still
+            // be billed, so it goes on record before the cancellation continues. CancellationToken.None: the
+            // caller's token is already cancelled and would skip the write.
+            await TryAuditAsync(new ModelCallAudit(
+                _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
+                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: "cancelled"),
+                CancellationToken.None);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            // An OperationCanceledException the caller didn't ask for is the SDK's per-attempt timeout.
+            // ModelApiException already carries a short message for people; its raw detail goes to the audit row.
+            var (apiError, outcome) = ex switch
+            {
+                ModelApiException api => (api.Message, $"api_error: {api.Kind}: {Shorten(api.Detail, 1000)}"),
+                OperationCanceledException => (
+                    $"The model API timed out (no answer within {options.RequestTimeoutSeconds} s per attempt, " +
+                    "after the SDK's retries). The provider may be overloaded; try again later.",
+                    $"api_error: timeout: {ex.GetType().Name}"),
+                _ => ($"{ex.GetType().Name}: {Shorten(ex.Message, 300)}",
+                    $"api_error: {ex.GetType().Name}: {Shorten(ex.Message, 1000)}"),
+            };
             var auditError = await TryAuditAsync(new ModelCallAudit(
                 _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
-                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: $"api_error: {ex.GetType().Name}"),
+                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: outcome),
                 cancellationToken);
             // Report the API error first; an audit failure on top of it must not hide it.
             return new CallResult(CallStatus.ApiError, null,
@@ -121,4 +143,7 @@ public sealed class GuardedModelCaller(IModelClient client, IAuditLog audit, Inv
             return $"Audit log write failed ({ex.GetType().Name}: {ex.Message}); the call is not on record.";
         }
     }
+
+    private static string Shorten(string text, int max) =>
+        text.Length <= max ? text : string.Concat(text.AsSpan(0, max), "...");
 }

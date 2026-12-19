@@ -15,6 +15,15 @@ public sealed class InvoiceGuardOptions
     /// <summary>Stop and escalate an invoice once its model calls have cost this much.</summary>
     public decimal MaxCostPerInvoiceUsd { get; set; }
 
+    /// <summary>
+    /// Deadline for one HTTP attempt to the model API, in seconds. Without it a slow or stuck call waits forever.
+    /// The SDK may still retry a timed-out attempt.
+    /// </summary>
+    public int RequestTimeoutSeconds { get; set; }
+
+    /// <summary>Wall-clock deadline for one invoice, all calls and retries included. Past it, the invoice is escalated.</summary>
+    public int MaxSecondsPerInvoice { get; set; }
+
     public ModelCallSettings Extractor { get; set; } = new();
 
     public ModelCallSettings Verifier { get; set; } = new();
@@ -38,6 +47,11 @@ public sealed class InvoiceGuardOptions
             throw new InvalidOperationException("Config 'Model' is required.");
         if (MaxCostPerInvoiceUsd <= 0)
             throw new InvalidOperationException("Config 'MaxCostPerInvoiceUsd' must be greater than 0.");
+        if (RequestTimeoutSeconds <= 0)
+            throw new InvalidOperationException("Config 'RequestTimeoutSeconds' must be greater than 0.");
+        if (MaxSecondsPerInvoice < RequestTimeoutSeconds)
+            throw new InvalidOperationException(
+                "Config 'MaxSecondsPerInvoice' must be at least 'RequestTimeoutSeconds'.");
         Extractor.Validate(nameof(Extractor));
         Verifier.Validate(nameof(Verifier));
         if (AmountTolerance < 0)

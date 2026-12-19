@@ -40,7 +40,7 @@ public static class PolicyEngine
         if (extraction.Status != ExtractionStatus.Succeeded || invoice is null)
         {
             Add(extraction.Status == ExtractionStatus.CostCapReached ? ReasonCode.CostCapReached : ReasonCode.ExtractionFailed,
-                $"Extraction did not succeed: {extraction.Error ?? "no invoice data"}.");
+                $"Extraction did not succeed: {Sentence(extraction.Error ?? "no invoice data")}");
             return Escalated(reasons);
         }
 
@@ -78,7 +78,7 @@ public static class PolicyEngine
             add(verification.Status == VerificationStatus.CostCapReached
                     ? ReasonCode.CostCapReached
                     : ReasonCode.VerificationIncomplete,
-                $"Verification did not complete: {verification.Error ?? "unknown error"}.");
+                $"Verification did not complete: {Sentence(verification.Error ?? "unknown error")}");
         }
 
         foreach (var issue in verification.Result.Issues.Where(i => i.Severity == IssueSeverity.Error))
@@ -142,6 +142,8 @@ public static class PolicyEngine
     }
 
     private static Decision Escalated(List<DecisionReason> reasons) => new(DecisionOutcome.Escalated, reasons);
+
+    private static string Sentence(string text) => text.TrimEnd().EndsWith('.') ? text.TrimEnd() : text.TrimEnd() + ".";
 
     private static string Shorten(string text) => text.Length <= 200 ? text : string.Concat(text.AsSpan(0, 200), "...");
 }

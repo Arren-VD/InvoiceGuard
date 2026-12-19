@@ -81,6 +81,8 @@ public enum ReasonCode
     OverApprovalLimit,
     DuplicateInvoice,
     ProcessingError,
+    /// <summary>The invoice ran past its time limit (config <c>MaxSecondsPerInvoice</c>), usually a slow model API.</summary>
+    TimedOut,
     DecisionNotRecorded,
 }
 

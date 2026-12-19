@@ -175,6 +175,49 @@ public class InvoiceGuardOptionsTests
     }
 
     [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void Validate_NonPositiveRequestTimeout_ThrowsNamingSetting(int seconds)
+    {
+        var o = TestOptions.Valid(); o.RequestTimeoutSeconds = seconds;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("RequestTimeoutSeconds", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_MaxSecondsBelowRequestTimeout_ThrowsNamingSetting()
+    {
+        var o = TestOptions.Valid(); o.RequestTimeoutSeconds = 60; o.MaxSecondsPerInvoice = 59;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("MaxSecondsPerInvoice", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_MaxSecondsEqualsRequestTimeout_DoesNotThrow()
+    {
+        var o = TestOptions.Valid(); o.RequestTimeoutSeconds = 60; o.MaxSecondsPerInvoice = 60;
+        o.Validate();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-300)]
+    public void Validate_NonPositiveMaxSecondsPerInvoice_ThrowsNamingSetting(int seconds)
+    {
+        var o = TestOptions.Valid(); o.MaxSecondsPerInvoice = seconds;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("MaxSecondsPerInvoice", ex.Message);
+    }
+
+    [Fact]
+    public void Valid_TestOptions_UsesSixtyAndThreeHundredSeconds()
+    {
+        var o = TestOptions.Valid();
+        Assert.Equal(60, o.RequestTimeoutSeconds);
+        Assert.Equal(300, o.MaxSecondsPerInvoice);
+    }
+
+    [Theory]
     [InlineData("anthropic")]
     [InlineData("gemini")]
     public void Validate_AllowedProvider_DoesNotThrow(string provider)

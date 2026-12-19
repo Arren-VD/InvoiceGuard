@@ -60,18 +60,22 @@ if (args[0] == "seed")
 }
 
 var options = config.Get<InvoiceGuardOptions>() ?? throw new InvalidOperationException("Missing 'InvoiceGuard' config section.");
-options.Validate();
 
 var files = Directory.Exists(args[1])
     ? Directory.EnumerateFiles(args[1]).Where(InvoiceDocument.IsSupported).Order().ToList()
     : [args[1]];
 
-IModelClient modelClient = options.Provider switch
+IModelClient modelClient;
+try
 {
-    "gemini" => new GeminiModelClient(),
-    "anthropic" => new AnthropicModelClient(),
-    _ => throw new InvalidOperationException($"Unknown provider '{options.Provider}'."),
-};
+    options.Validate();
+    modelClient = ModelClients.Create(options);
+}
+catch (InvalidOperationException ex)
+{
+    Console.Error.WriteLine($"InvoiceGuard can't start: {ex.Message}");
+    return 2;
+}
 var audit = new SqliteAuditLog(connectionString);
 var caller = new GuardedModelCaller(modelClient, audit, options);
 var extractor = new InvoiceExtractor(caller, options);
@@ -99,7 +103,8 @@ foreach (var file in files)
         }
         else
         {
-            var result = await pipeline.ProcessAsync(run, document, cancellationToken);
+            var progress = new StderrProgress(document.FileName, run);
+            var result = await pipeline.ProcessAsync(run, document, progress, cancellationToken);
             Console.Error.WriteLine($"{result.FileName}: {result.Decision.Outcome}" +
                 string.Concat(result.Decision.Reasons.Select(r => $"{Environment.NewLine}  - {r.Code}: {r.Message}")));
             Console.WriteLine(JsonSerializer.Serialize(result, json));
@@ -124,3 +129,10 @@ foreach (var file in files)
     }
 }
 return exitCode;
+
+/// <summary>Writes each pipeline stage to stderr as it starts, so a slow model call doesn't look like a hang.</summary>
+internal sealed class StderrProgress(string fileName, InvoiceRun run) : IProgress<PipelineStage>
+{
+    public void Report(PipelineStage value) =>
+        Console.Error.WriteLine($"{fileName}: {value}... ({run.SpentUsd:0.0000} USD so far)");
+}

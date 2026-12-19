@@ -6,10 +6,12 @@ namespace InvoiceGuard.Core.Cost;
 /// The state of one invoice going through the pipeline: its id in the audit log and what its Claude calls
 /// have cost so far. Every agent checks <see cref="IsOverCap"/> before calling Claude.
 /// </summary>
-public sealed class InvoiceRun(string runId, decimal maxCostUsd)
+/// <param name="timeLimit">Wall-clock limit for the whole invoice (config <c>MaxSecondsPerInvoice</c>); null for none.</param>
+public sealed class InvoiceRun(string runId, decimal maxCostUsd, TimeSpan? timeLimit = null)
 {
     public string RunId { get; } = runId;
     public decimal MaxCostUsd { get; } = maxCostUsd;
+    public TimeSpan? TimeLimit { get; } = timeLimit;
     public decimal SpentUsd { get; private set; }
 
     /// <summary>True once spend has reached the cap. The invoice must then be escalated, not retried.</summary>
@@ -24,7 +26,7 @@ public sealed class InvoiceRun(string runId, decimal maxCostUsd)
     public void MarkCostUnknown() => IsCostUnknown = true;
 
     public static InvoiceRun Start(InvoiceGuardOptions options) =>
-        new(Guid.NewGuid().ToString("N"), options.MaxCostPerInvoiceUsd);
+        new(Guid.NewGuid().ToString("N"), options.MaxCostPerInvoiceUsd, TimeSpan.FromSeconds(options.MaxSecondsPerInvoice));
 
     public void AddCost(decimal usd)
     {

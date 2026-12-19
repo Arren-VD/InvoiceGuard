@@ -491,12 +491,14 @@ public class InvoicePipelineTests
     {
         var audit = new InMemoryAuditLog();
         var options = TestOptions.Valid();
-        var caller = new GuardedModelCaller(FakeModelClient.Throwing(new OperationCanceledException()), audit, options);
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+        var caller = new GuardedModelCaller(FakeModelClient.Throwing(new OperationCanceledException(cts.Token)), audit, options);
         var pipeline = new InvoicePipeline(new InvoiceExtractor(caller, options), new InvoiceVerifier(caller, options),
             new FakePoDatabase(), audit);
 
         await Assert.ThrowsAnyAsync<OperationCanceledException>(
-            () => pipeline.ProcessAsync(new InvoiceRun("r", 1m), Doc, CancellationToken.None));
+            () => pipeline.ProcessAsync(new InvoiceRun("r", 1m), Doc, cts.Token));
         Assert.Empty(audit.Decisions);
     }
 
@@ -520,6 +522,310 @@ public class InvoicePipelineTests
         var pipeline = Happy().Build();
         await Assert.ThrowsAsync<ArgumentNullException>(() => pipeline.ProcessAsync(null!, Doc));
         await Assert.ThrowsAsync<ArgumentNullException>(() => pipeline.ProcessAsync(new InvoiceRun("r", 1m), null!));
+    }
+
+    // ---- progress stages ----
+
+    private sealed class ListProgress : IProgress<PipelineStage>
+    {
+        public List<PipelineStage> Stages { get; } = [];
+        public void Report(PipelineStage value) => Stages.Add(value);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_Happy_ReportsExtractingVerifyingDeciding()
+    {
+        var h = Happy();
+        var progress = new ListProgress();
+
+        await h.Build().ProcessAsync(new InvoiceRun("r", 1m), Doc, progress);
+
+        Assert.Equal([PipelineStage.Extracting, PipelineStage.Verifying, PipelineStage.Deciding], progress.Stages);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReExtractionHappens_ReportsAllFiveStagesInOrder()
+    {
+        var h = TwoPass(InvoiceJson(total: "112"), OneMismatch, InvoiceJson(), NoFindings);
+        var progress = new ListProgress();
+
+        await h.Build().ProcessAsync(new InvoiceRun("r", 1m), Doc, progress);
+
+        Assert.Equal(
+            [PipelineStage.Extracting, PipelineStage.Verifying, PipelineStage.ReExtracting,
+             PipelineStage.ReVerifying, PipelineStage.Deciding],
+            progress.Stages);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ReExtractionFails_SkipsReVerifyingStage()
+    {
+        var h = new Harness();
+        h.ExtractorReplies.Enqueue(InvoiceJson(total: "112"));
+        h.VerifierReplies.Enqueue(OneMismatch);
+        h.ExtractorReplies.Enqueue("not json");
+        var progress = new ListProgress();
+
+        await h.Build().ProcessAsync(new InvoiceRun("r", 1m), Doc, progress);
+
+        Assert.Equal(
+            [PipelineStage.Extracting, PipelineStage.Verifying, PipelineStage.ReExtracting, PipelineStage.Deciding],
+            progress.Stages);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ExtractionFails_ReportsExtractingThenDecidingOnly()
+    {
+        var h = new Harness();
+        h.ExtractorReplies.Enqueue("{ nope");
+        var progress = new ListProgress();
+
+        await h.Build().ProcessAsync(new InvoiceRun("r", 1m), Doc, progress);
+
+        Assert.Equal([PipelineStage.Extracting, PipelineStage.Deciding], progress.Stages);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CostCapReachedDuringFirstVerification_ReportsNoReExtractionStages()
+    {
+        var h = new Harness { Cap = 0.015m };
+        h.ExtractorReplies.Enqueue(InvoiceJson(total: "112"));
+        h.VerifierReplies.Enqueue(OneMismatch);
+        var progress = new ListProgress();
+
+        await h.Build().ProcessAsync(new InvoiceRun("r", 0.015m), Doc, progress);
+
+        Assert.Equal([PipelineStage.Extracting, PipelineStage.Verifying, PipelineStage.Deciding], progress.Stages);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_NullProgress_BehavesLikeOldOverload()
+    {
+        var h = Happy();
+
+        var r = await h.Build().ProcessAsync(new InvoiceRun("r", 1m), Doc, progress: null, CancellationToken.None);
+
+        Assert.Equal(DecisionOutcome.AutoApproved, r.Decision.Outcome);
+    }
+
+    // ---- per-invoice deadline ----
+
+    /// <summary>A TimeProvider whose timers only fire when the test says so.</summary>
+    private sealed class ManualTimeProvider : TimeProvider
+    {
+        private readonly List<ManualTimer> _timers = [];
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = new ManualTimer(callback, state);
+            _timers.Add(timer);
+            return timer;
+        }
+
+        public int TimerCount => _timers.Count;
+
+        public void FireAll()
+        {
+            foreach (var t in _timers.ToList()) t.Fire();
+        }
+
+        private sealed class ManualTimer(TimerCallback callback, object? state) : ITimer
+        {
+            private bool _disposed;
+            public void Fire() { if (!_disposed) callback(state); }
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+            public void Dispose() => _disposed = true;
+            public ValueTask DisposeAsync() { _disposed = true; return ValueTask.CompletedTask; }
+        }
+    }
+
+    /// <summary>Model client that answers per call, or hangs until its token is cancelled.</summary>
+    private sealed class HangingClient(Func<ModelRequest, int, string?> replyOrHang) : IModelClient
+    {
+        private int _calls;
+        public TaskCompletionSource HangStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken = default)
+        {
+            var reply = replyOrHang(request, Interlocked.Increment(ref _calls));
+            if (reply is null)
+            {
+                HangStarted.TrySetResult();
+                await Task.Delay(Timeout.Infinite, cancellationToken);
+            }
+            return new ModelResponse("test-model", reply, "end_turn", new TokenUsage(1000, 500, 0, 0), 42);
+        }
+    }
+
+    private static InvoicePipeline BuildWith(Harness h, IModelClient client, TimeProvider clock)
+    {
+        var caller = new GuardedModelCaller(client, h.Audit, h.Options, clock);
+        return new InvoicePipeline(new InvoiceExtractor(caller, h.Options), new InvoiceVerifier(caller, h.Options),
+            h.Db, h.Audit, clock);
+    }
+
+    private static readonly TimeSpan Limit = TimeSpan.FromSeconds(30);
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineFiresDuringExtraction_EscalatesAsTimedOutWithoutThrowing()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.FireAll();
+        var r = await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(DecisionOutcome.Escalated, r.Decision.Outcome);
+        Assert.Equal(ReasonCode.TimedOut, Assert.Single(r.Decision.Reasons).Code);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineFiresBeforeInvoiceExtracted_ExtractionIsFailedWithTimeLimitError()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.FireAll();
+        var r = await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(ExtractionStatus.Failed, r.Extraction.Status);
+        Assert.Null(r.Extraction.Invoice);
+        Assert.Contains("time limit", r.Extraction.Error, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineFires_RecordsTheDecisionAndACancelledModelCall()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("run-t", 1m, Limit), Doc);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.FireAll();
+        await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        var decision = Assert.Single(h.Audit.Decisions);
+        Assert.Equal(DecisionOutcome.Escalated, decision.Outcome);
+        Assert.Equal("run-t", decision.RunId);
+        Assert.Equal(ReasonCode.TimedOut, Assert.Single(decision.Reasons).Code);
+        Assert.Equal("cancelled", Assert.Single(h.Audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineFires_DraftsNoVendorEmail()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.FireAll();
+        var r = await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Null(r.EmailDraft);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineFiresDuringVerification_EscalatesAsTimedOut()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((req, _) =>
+            req.SystemPrompt == InvoiceExtractor.SystemPrompt ? InvoiceJson() : null);
+        var progress = new ListProgress();
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc, progress);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        clock.FireAll();
+        var r = await task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(DecisionOutcome.Escalated, r.Decision.Outcome);
+        Assert.Equal(ReasonCode.TimedOut, Assert.Single(r.Decision.Reasons).Code);
+        Assert.Equal([PipelineStage.Extracting, PipelineStage.Verifying], progress.Stages);
+        Assert.Single(h.Audit.Decisions);
+        Assert.Contains(h.Audit.Entries, e => e.Outcome == "cancelled");
+    }
+
+    [Fact]
+    public async Task ProcessAsync_DeadlineNeverFires_CompletesNormallyWithTimeLimitSet()
+    {
+        var h = Happy();
+        var clock = new ManualTimeProvider();
+
+        var r = await BuildWith(h, h.Client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc);
+
+        Assert.Equal(DecisionOutcome.AutoApproved, r.Decision.Outcome);
+        Assert.Equal(1, clock.TimerCount);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_NoTimeLimit_CreatesNoDeadlineTimer()
+    {
+        var h = Happy();
+        var clock = new ManualTimeProvider();
+
+        var r = await BuildWith(h, h.Client, clock).ProcessAsync(new InvoiceRun("r", 1m), Doc);
+
+        Assert.Equal(DecisionOutcome.AutoApproved, r.Decision.Outcome);
+        Assert.Equal(0, clock.TimerCount);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CallerCancelsMidCall_PropagatesAndWritesNoDecision()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        using var cts = new CancellationTokenSource();
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc, cts.Token);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        cts.Cancel();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(h.Audit.Decisions);
+        Assert.Equal("cancelled", Assert.Single(h.Audit.Entries).Outcome);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_CallerCancelsThenDeadlineFires_StillPropagatesCancellation()
+    {
+        var h = new Harness();
+        var clock = new ManualTimeProvider();
+        var client = new HangingClient((_, _) => null);
+        using var cts = new CancellationTokenSource();
+        var task = BuildWith(h, client, clock).ProcessAsync(new InvoiceRun("r", 1m, Limit), Doc, cts.Token);
+        await client.HangStarted.Task.WaitAsync(TimeSpan.FromSeconds(10));
+
+        cts.Cancel();
+        clock.FireAll();
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Empty(h.Audit.Decisions);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_RealShortTimeLimit_EscalatesAsTimedOutInsteadOfHanging()
+    {
+        var h = new Harness();
+        var client = new HangingClient((_, _) => null);
+        var caller = new GuardedModelCaller(client, h.Audit, h.Options);
+        var pipeline = new InvoicePipeline(new InvoiceExtractor(caller, h.Options), new InvoiceVerifier(caller, h.Options),
+            h.Db, h.Audit);
+
+        var r = await pipeline.ProcessAsync(new InvoiceRun("r", 1m, TimeSpan.FromMilliseconds(200)), Doc)
+            .WaitAsync(TimeSpan.FromSeconds(10));
+
+        Assert.Equal(ReasonCode.TimedOut, Assert.Single(r.Decision.Reasons).Code);
+        Assert.Single(h.Audit.Decisions);
     }
 
     private sealed class FixedClock(DateTimeOffset now) : TimeProvider
