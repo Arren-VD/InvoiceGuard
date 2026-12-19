@@ -24,6 +24,7 @@ src/InvoiceGuard.Core/
   Data/PoDatabase.cs   SQLite: POs, vendors, auto-approve limits (audit log: Audit/AuditLog.cs)
 src/InvoiceGuard.McpServer/  thin stdio wrapper: process_invoice, list_exceptions, approve_invoice
 src/InvoiceGuard.Cli/        local runner: seed demo data, process or extract a file or folder
+src/InvoiceGuard.Web/        local web UI + API: upload an invoice, see fields, issues, decision, email draft
 tests/InvoiceGuard.Core.Tests/
 evals/                 labelled sample invoices + expected JSON, scored by the eval runner
 ```

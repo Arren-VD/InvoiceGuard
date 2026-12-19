@@ -44,3 +44,9 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - The vendor email is a plain template, not a model call, so invoice text can't steer it. Only reasons the vendor can fix (document problems, PO missing/unknown/over, currency) go into it; internal reasons (limits, suspicious text, our failures) never do.
 - Decisions go to an append-only `decisions` table next to `model_calls`. The duplicate check reads it: the same vendor and invoice number auto-approved before escalates. A decision that can't be recorded escalates.
 - Warnings (such as a missing invoice date) don't block approval; only Error issues do.
+
+## 2026-12-19: Web UI and API
+- A minimal ASP.NET Core app (`src/InvoiceGuard.Web`) with one static page in plain JS; no front-end framework or build step, so the repo stays .NET-only.
+- Local demo only: binds to localhost, no login. A required `X-InvoiceGuard` header blocks cross-site uploads (a custom header forces a CORS preflight, which the app never grants), so another website can't spend model credit through the browser.
+- Uploads are typed by magic bytes (`InvoiceDocument.FromUpload`), never by name or client content type (SEC-2), and capped by config.
+- The page writes invoice data only through `textContent`, never `innerHTML`, because the data is untrusted.

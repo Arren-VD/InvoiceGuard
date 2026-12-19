@@ -6,17 +6,19 @@ An AI invoice pipeline in C#/.NET: read PDF/image invoices, extract the data wit
 Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past decisions: `docs/decisions.md`.
 
 ## Current state (2026-12-19)
-- PRs #1 to #11 merged. PR #13 (`feat/gemini-client-retry`: Gemini SDK retries + sample invoice) open. `feat/invoice-pipeline` (on top of #13) wires the full pipeline; not pushed yet.
-- Portfolio plan, in Arren's order: 2 full pipeline in CLI (this branch), 4 simple web UI/API, 5 polish (required CI check, badges, license), 1 README (demo GIF, diagram, quick start), 3 eval set (~10 synthetic invoices + accuracy score). One PR each.
+- PRs #1 to #13 merged. PR #14 (`feat/invoice-pipeline`, full pipeline) open. `feat/web-ui` (on top of #14) adds the web UI/API; not pushed yet.
+- Portfolio plan, in Arren's order: 2 full pipeline in CLI (PR #14), 4 simple web UI/API (`feat/web-ui`), 5 polish (required CI check, badges, license), 1 README (demo GIF, diagram, quick start), 3 eval set (~10 synthetic invoices + accuracy score). One PR each.
 - Core: `Models.cs`, `InvoiceGuardOptions`, `AI/` (IModelClient, Anthropic + Gemini clients, GuardedModelCaller), `Cost/`, `Audit/SqliteAuditLog` (model_calls + decisions, both append-only), `Data/PoDatabase` (vendors, POs, auto-approve limits), `InvoiceExtractor`, `InvoiceVerifier`, `PolicyEngine`, `VendorEmailDrafter`, `InvoicePipeline`.
 - CLI: `seed samples/demo-data.json`, then `process <file-or-folder>` (or `extract` for extraction only). Config `DatabasePath` (was `AuditDatabasePath`) holds POs, audit and decisions.
+- Web: `dotnet run --project src/InvoiceGuard.Web`, then http://localhost:5080. Seeds `samples/demo-data.json` at startup. `POST /api/invoices` (multipart `file`, header `X-InvoiceGuard` required as a CSRF guard), `GET /api/health`. Localhost only, no login. Upload type is checked by magic bytes, size by `InvoiceGuard:Web:MaxUploadBytes`.
 - First successful live run 2026-12-19 (Gemini, `samples/sample-invoice-moonbeam.pdf`): extracted correctly, verified, AutoApproved, about $0.017. Re-running it escalates as `DuplicateInvoice`, as intended.
-- `dotnet build` clean (0 warnings), `dotnet test` 503/503, `dotnet format` clean.
+- `dotnet build` clean (0 warnings), `dotnet test` 541/541, `dotnet format` clean.
 
 ## Next up
-1. Step 4: simple web UI or API (upload a PDF, see fields, issues and decision).
-2. Duplicate check only sees auto-approved invoices; manual approvals arrive with the MCP `approve_invoice` tool.
-3. PO matching is on the total only; line-level price/quantity drift against PO lines is not checked yet.
+1. Step 5: polish (required CI check on main, badges, license), then step 1 README (use a UI screenshot), then step 3 eval set.
+2. The web project has no automated endpoint tests yet (checked by hand: 200, 403 without header, 415 for non-invoice bytes).
+3. Duplicate check only sees auto-approved invoices; manual approvals arrive with the MCP `approve_invoice` tool.
+4. PO matching is on the total only; line-level price/quantity drift against PO lines is not checked yet.
 
 ## Open risks / checks
 - Extraction schema is near the structured-outputs limit of 16 union-type (nullable) fields: 15 now.
