@@ -43,6 +43,65 @@ public class GeminiModelClientTests
         };
 
     [Fact]
+    public void RetryOptions_Always_AllowsFourAttemptsInTotal()
+    {
+        Assert.Equal(4, GeminiModelClient.RetryOptions.Attempts);
+    }
+
+    [Fact]
+    public void RetryOptions_Always_UsesExponentialBackoffSettings()
+    {
+        var options = GeminiModelClient.RetryOptions;
+        Assert.Equal(2.0, options.InitialDelay);
+        Assert.Equal(30.0, options.MaxDelay);
+        Assert.Equal(2.0, options.ExpBase);
+        Assert.Equal(1.0, options.Jitter);
+    }
+
+    [Fact]
+    public void RetryOptions_Always_RetriesExactlyTransientStatusCodes()
+    {
+        var codes = GeminiModelClient.RetryOptions.HttpStatusCodes!.Select(c => (int)c).Order().ToArray();
+        Assert.Equal([408, 429, 500, 502, 503, 504], codes);
+    }
+
+    [Theory]
+    [InlineData(400)]
+    [InlineData(401)]
+    [InlineData(403)]
+    [InlineData(404)]
+    public void RetryOptions_ClientError_IsNotRetried(int status)
+    {
+        Assert.DoesNotContain(GeminiModelClient.RetryOptions.HttpStatusCodes!.Select(c => (int)c), c => c == status);
+    }
+
+    [Fact]
+    public void RetryOptions_Always_BackoffDelaysStayUnderMaxDelay()
+    {
+        var options = GeminiModelClient.RetryOptions;
+        double[] expected = [2, 4, 8];
+        for (var retry = 0; retry < options.Attempts - 1; retry++)
+        {
+            var delay = (double)options.InitialDelay! * Math.Pow((double)options.ExpBase!, retry);
+            Assert.Equal(expected[retry], delay);
+            Assert.True(delay + (double)options.Jitter! <= options.MaxDelay);
+        }
+    }
+
+    [Fact]
+    public void RetryOptions_AccessedTwice_ReturnsIndependentInstances()
+    {
+        var first = GeminiModelClient.RetryOptions;
+        first.Attempts = 1;
+        first.HttpStatusCodes!.Add(400);
+
+        var second = GeminiModelClient.RetryOptions;
+        Assert.NotSame(first, second);
+        Assert.Equal(4, second.Attempts);
+        Assert.DoesNotContain(400, second.HttpStatusCodes!.Select(c => (int)c));
+    }
+
+    [Fact]
     public void BuildContent_WithDocuments_PutsDocumentsInOrderThenText()
     {
         var docs = new[]

@@ -7,8 +7,10 @@ namespace InvoiceGuard.Core.AI;
 
 /// <summary>
 /// Calls Gemini through Google's official .NET SDK (<c>Google.GenAI</c>). The SDK reads the key from
-/// <c>GEMINI_API_KEY</c>; this class never reads, stores or logs a key. The SDK retries transient errors itself,
-/// so there is no retry loop here.
+/// <c>GEMINI_API_KEY</c>; this class never reads, stores or logs a key. Unlike the Anthropic SDK, this SDK makes a
+/// single attempt unless retry options are set, so the default client is built with <see cref="RetryOptions"/>: the
+/// SDK then retries rate limits and server errors (such as "high demand") with exponential backoff. There is no
+/// retry loop of our own. A failed attempt returns no usage, so it adds nothing to the invoice's cost.
 /// </summary>
 /// <remarks>
 /// Gemini's finish reasons are mapped onto the stop reasons <see cref="GuardedModelCaller"/> understands. Only a
@@ -17,7 +19,21 @@ namespace InvoiceGuard.Core.AI;
 /// </remarks>
 public sealed class GeminiModelClient(Client client) : IModelClient
 {
-    public GeminiModelClient() : this(new Client()) { }
+    /// <summary>
+    /// Retry policy for the default client: 4 attempts in all, on timeouts, rate limits and server errors, waiting
+    /// about 2s, 4s and 8s (plus up to 1s of jitter, capped at 30s) between them.
+    /// </summary>
+    internal static HttpRetryOptions RetryOptions => new()
+    {
+        Attempts = 4,
+        InitialDelay = 2.0,
+        MaxDelay = 30.0,
+        ExpBase = 2.0,
+        Jitter = 1.0,
+        HttpStatusCodes = [408, 429, 500, 502, 503, 504],
+    };
+
+    public GeminiModelClient() : this(new Client(httpOptions: new HttpOptions { RetryOptions = RetryOptions })) { }
 
     public async Task<ModelResponse> CompleteAsync(ModelRequest request, CancellationToken cancellationToken = default)
     {
