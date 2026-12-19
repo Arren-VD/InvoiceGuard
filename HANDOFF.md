@@ -13,10 +13,10 @@ Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past d
 - CLI: `dotnet run --project src/InvoiceGuard.Cli -- extract <file-or-folder>`; config in `src/InvoiceGuard.Cli/appsettings.json`.
 - `dotnet build` clean (0 warnings, now enforced), `dotnet test` 331/331 passing on `feat/gemini-model-client` (fake model client, no API calls).
 - Audit write failure and cost-estimate failure both fail closed (`CallStatus.AuditFailed` / `CostUnknown` -> extraction `Failed`; a cost-unknown run makes no more calls). Pricing must be >= 0 (validated). The audit table rejects UPDATE/DELETE via triggers; the CLI isolates per-file errors and handles Ctrl+C. `InvoiceVerifier` runs `DeterministicChecks.RunAll` (required fields, currencies, line/subtotal/VAT/total arithmetic within `AmountTolerance`) then one model pass that lists extraction mismatches; any failure of that pass adds an Error issue (fail closed).
-- Runtime provider: config `Provider` (`gemini` default, or `anthropic`); CLI picks the client. Gemini key: `GEMINI_API_KEY` (read by the SDK). Only synthetic invoices. Nothing has called a live API yet.
+- Runtime provider: config `Provider` (`gemini` default, or `anthropic`); CLI picks the client. Gemini key: `GEMINI_API_KEY` (read by the SDK). Only synthetic invoices. The Gemini SDK makes one attempt unless retry options are set, so `GeminiModelClient` sets them (4 attempts, backoff 2s/4s/8s, on 408/429/5xx). First live run (2026-12-19, `samples/sample-invoice-moonbeam.pdf`) got a 503 "high demand" before retries existed; no successful live call yet.
 
 ## Next up
-1. Live smoke test with Gemini on a synthetic invoice once Arren has a `GEMINI_API_KEY` (AI Studio).
+1. Re-run the live smoke test: `dotnet run --project src/InvoiceGuard.Cli -- extract samples/sample-invoice-moonbeam.pdf` (synthetic; expected total EUR 2,420.00). A fallback model was deferred until the eval set shows retries are not enough.
 2. `evals/`: 3+ synthetic sample invoices (PDF + PNG) with expected JSON, and a small eval runner. Not done in this PR.
 3. `PolicyEngine`, `PoDatabase`, pipeline with at most one re-extraction.
 
