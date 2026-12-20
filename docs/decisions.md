@@ -68,3 +68,9 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - Invoices and labels come from one case list in `evals/generate.mjs`, printed with headless Edge or Chrome, so a document and its label can't drift apart. Node is only a dev tool here; the product stays .NET-only.
 - `EvalScorer` (pure, in Core, unit-tested) compares each field; a field expected `null` must be `null`. The runner `evals/InvoiceGuard.Evals` seeds `evals/seed.json` into a temporary database, calls the real model and writes `evals/results.md`. It is a measurement, not a CI gate: CI never calls a model API.
 - First run, Gemini 3.5 Flash-Lite: 225/225 fields, 11/11 decisions and reason codes, $0.023. The banner was not flagged on any invoice.
+
+## 2026-12-19: `@claude apply` commits to the PR
+- On an open PR the fix is committed to the PR's own branch instead of a separate fix PR. The push runs the review again, which resolves the findings it finds fixed ("Fixed in <sha>") and comments on new ones. Fixed findings are resolved, not deleted, so the PR keeps a record of what was found and how it was fixed. Older review summaries are collapsed as outdated.
+- A merged or closed PR has no branch to commit to, so there it still opens a small fix PR into the base branch.
+- Claude may push only that one branch, and Claude pushes it (the app token's pushes trigger the review; `github.token` pushes don't). The workflow then checks Claude's commits and resets the branch if they touch `.github/`.
+- Requests run one at a time per PR. A gate job filters comments first, so an unrelated comment can't take a waiting request's place in the queue.
