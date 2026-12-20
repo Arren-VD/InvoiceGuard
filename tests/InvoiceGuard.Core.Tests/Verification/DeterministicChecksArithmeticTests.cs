@@ -13,6 +13,10 @@ public class DeterministicChecksArithmeticTests
         params LineItem[] lines) =>
         new("INV-1", new DateOnly(2026, 1, 1), null, "Acme", null, null, "EUR", lines, subtotal, tax, total);
 
+    // Complete and consistent: one 100 EUR line at 21 % VAT, subtotal 100, tax 21, total 121.
+    private static Invoice Full() =>
+        Inv(Eur(100m), Eur(21m), Eur(121m), Line(2m, Eur(50m), Eur(100m), 21m));
+
     private static Invoice Blank() =>
         new(null, null, null, null, null, null, null, [], null, null, null);
 
@@ -284,12 +288,12 @@ public class DeterministicChecksArithmeticTests
 
     [Fact]
     public void RunAll_CleanInvoice_ReturnsEmpty() =>
-        Assert.Empty(DeterministicChecks.RunAll(Inv(Eur(100m), Eur(21m), Eur(121m)), 0.01m));
+        Assert.Empty(DeterministicChecks.RunAll(Full(), 0.01m));
 
     [Fact]
     public void RunAll_RequiredThenCurrencyIssues_AreInThatOrder()
     {
-        var inv = Inv(Eur(100m), Eur(21m), new Money(5m, "USD")) with { InvoiceNumber = null };
+        var inv = Full() with { Total = new Money(5m, "USD"), InvoiceNumber = null };
         var fields = DeterministicChecks.RunAll(inv, 0.01m).Select(i => i.Field).ToList();
         Assert.Equal(["invoice_number", "total"], fields);
     }
@@ -297,9 +301,160 @@ public class DeterministicChecksArithmeticTests
     [Fact]
     public void RunAll_RequiredThenArithmeticIssues_AreInThatOrder()
     {
-        var inv = Inv(Eur(100m), Eur(21m), Eur(500m)) with { VendorName = null };
+        var inv = Full() with { Total = Eur(500m), VendorName = null };
         var issues = DeterministicChecks.RunAll(inv, 0.01m);
         Assert.Equal(["vendor_name", "total"], issues.Select(i => i.Field));
         Assert.StartsWith("Printed", issues[1].Message);
+    }
+
+    [Fact]
+    public void RunAll_CoverageThenArithmeticIssues_AreInThatOrder()
+    {
+        // Missing line total (coverage) comes before the wrong total (arithmetic) and after the currency issue.
+        var inv = Full() with
+        {
+            InvoiceNumber = null,
+            Subtotal = new Money(100m, "USD"),
+            Total = Eur(500m),
+            LineItems = [Line(2m, Eur(50m), null, 21m)],
+        };
+        var fields = DeterministicChecks.RunAll(inv, 0.01m).Select(i => i.Field).ToList();
+        Assert.Equal(["invoice_number", "subtotal", "line_items[0].line_total"], fields);
+    }
+
+    [Fact]
+    public void RunAll_NoLineItems_ReportsLineItemsError()
+    {
+        var inv = Full() with { LineItems = [] };
+        var issue = Assert.Single(DeterministicChecks.RunAll(inv, 0.01m));
+        Assert.Equal("line_items", issue.Field);
+    }
+
+    [Fact]
+    public void RunAll_CoverageBeforeArithmetic_WhenBothReport()
+    {
+        var inv = Full() with { TaxTotal = null, Total = Eur(500m), LineItems = [Line(1m, Eur(10m), Eur(11m), null)] };
+        var fields = DeterministicChecks.RunAll(inv, 0.01m).Select(i => i.Field).ToList();
+        Assert.Equal(["line_items[0].tax_rate_percent", "tax_total", "line_items[0].line_total", "subtotal"], fields);
+    }
+
+    // ArithmeticCoverage
+
+    [Fact]
+    public void ArithmeticCoverage_NullInvoice_Throws() =>
+        Assert.Throws<ArgumentNullException>(() => DeterministicChecks.ArithmeticCoverage(null!));
+
+    [Fact]
+    public void ArithmeticCoverage_CompleteInvoice_ReturnsEmpty() =>
+        Assert.Empty(DeterministicChecks.ArithmeticCoverage(Full()));
+
+    [Fact]
+    public void ArithmeticCoverage_NoLineItems_ReportsLineItemsError()
+    {
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(Full() with { LineItems = [] }));
+        Assert.Equal("line_items", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_LineWithoutTotal_ReportsThatLine()
+    {
+        var inv = Full() with { LineItems = [Line(1m, Eur(1m), Eur(1m), 21m), Line(1m, Eur(1m), null, 21m)] };
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(inv));
+        Assert.Equal("line_items[1].line_total", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_LineWithoutTaxRate_ReportsThatLine()
+    {
+        var inv = Full() with { LineItems = [Line(1m, Eur(1m), Eur(1m), null)] };
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(inv));
+        Assert.Equal("line_items[0].tax_rate_percent", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Theory]
+    [InlineData(-0.01)]
+    [InlineData(100.01)]
+    [InlineData(-5)]
+    public void ArithmeticCoverage_TaxRateOutOfRange_ReportsError(double rate)
+    {
+        var inv = Full() with { LineItems = [Line(1m, Eur(1m), Eur(1m), (decimal)rate)] };
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(inv));
+        Assert.Equal("line_items[0].tax_rate_percent", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(9)]
+    public void ArithmeticCoverage_TaxRateInRangeIncludingBounds_ReturnsEmpty(int rate)
+    {
+        var inv = Full() with { LineItems = [Line(1m, Eur(1m), Eur(1m), rate)] };
+        Assert.Empty(DeterministicChecks.ArithmeticCoverage(inv));
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_NullSubtotal_ReportsSubtotal()
+    {
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(Full() with { Subtotal = null }));
+        Assert.Equal("subtotal", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_NullTaxTotal_ReportsTaxTotal()
+    {
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(Full() with { TaxTotal = null }));
+        Assert.Equal("tax_total", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_ZeroTaxTotal_IsAccepted() =>
+        Assert.Empty(DeterministicChecks.ArithmeticCoverage(Full() with { TaxTotal = Eur(0m) }));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    public void ArithmeticCoverage_NonPositiveTotal_ReportsTotal(int amount)
+    {
+        var issue = Assert.Single(DeterministicChecks.ArithmeticCoverage(Full() with { Total = Eur(amount) }));
+        Assert.Equal("total", issue.Field);
+        Assert.Equal(IssueSeverity.Error, issue.Severity);
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_SmallPositiveTotal_ReturnsEmpty() =>
+        Assert.Empty(DeterministicChecks.ArithmeticCoverage(Full() with { Total = Eur(0.01m) }));
+
+    [Fact]
+    public void ArithmeticCoverage_NullTotal_NotReportedHere() =>
+        Assert.Empty(DeterministicChecks.ArithmeticCoverage(Full() with { Total = null }));
+
+    [Fact]
+    public void ArithmeticCoverage_BlankInvoice_ReportsInDocumentedOrder()
+    {
+        var inv = Blank() with
+        {
+            LineItems = [Line(null, null, null, null), Line(null, null, null, null)],
+            Total = Eur(0m),
+        };
+        Assert.Equal(
+            [
+                "line_items[0].line_total", "line_items[0].tax_rate_percent",
+                "line_items[1].line_total", "line_items[1].tax_rate_percent",
+                "subtotal", "tax_total", "total",
+            ],
+            DeterministicChecks.ArithmeticCoverage(inv).Select(i => i.Field));
+    }
+
+    [Fact]
+    public void ArithmeticCoverage_NoLinesAndNothingElse_ReportsLineItemsFirst()
+    {
+        var fields = DeterministicChecks.ArithmeticCoverage(Blank()).Select(i => i.Field).ToList();
+        Assert.Equal(["line_items", "subtotal", "tax_total"], fields);
     }
 }
