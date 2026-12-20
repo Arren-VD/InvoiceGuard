@@ -6,7 +6,7 @@ An AI invoice pipeline in C#/.NET: read PDF/image invoices, extract the data wit
 Rules, stack and architecture are in `AGENTS.md`. Don't repeat them here. Past decisions: `docs/decisions.md`.
 
 ## Current state (2026-12-19)
-- PRs #1 to #14 and #16 to #19 merged. Open, to merge in order: PR #15 (`feat/web-ui`, web UI/API), #20 (license, badges), #21 (README, stacked on #20), then `feat/eval-set` (eval set, contains #15 and #21 until they merge). `build` is a required check on main since 2026-12-19 (repo public).
+- PRs #1 to #21 merged (#21 went into the #20 branch after #20 merged, so its README reaches main through #22). PR #22 (`feat/eval-set`, eval set) open. `build` is a required check on main since 2026-12-19 (repo public).
 - Portfolio plan, in Arren's order: 2 full pipeline in CLI (PR #14), 4 web UI/API (#15), 5 polish (#20 + required check), 1 README (#21, screenshot instead of GIF), 3 eval set (`feat/eval-set`). All five done once merged.
 - Core: `Models.cs`, `InvoiceGuardOptions`, `AI/` (IModelClient, Anthropic + Gemini clients, GuardedModelCaller), `Cost/`, `Audit/SqliteAuditLog` (model_calls + decisions, both append-only), `Data/PoDatabase` (vendors, POs, auto-approve limits), `InvoiceExtractor`, `InvoiceVerifier`, `PolicyEngine`, `VendorEmailDrafter`, `InvoicePipeline`.
 - CLI: `seed samples/demo-data.json`, then `process <file-or-folder>` (or `extract` for extraction only). Config `DatabasePath` (was `AuditDatabasePath`) holds POs, audit and decisions.
