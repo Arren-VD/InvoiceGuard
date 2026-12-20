@@ -1,0 +1,69 @@
+{
+  "file": "08-arithmetic-error.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "DocumentProblem"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1105",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-55012",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Ergonomic office chair, model ZX-1",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 189,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 756,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Standing desk frame, dual motor",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 349.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 699,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "USB-C docking station",
+        "quantity": 5,
+        "unitPrice": {
+          "amount": 84.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 424.5,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 1979.5,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 415.7,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 2395.2,
+      "currency": "EUR"
+    }
+  }
+}

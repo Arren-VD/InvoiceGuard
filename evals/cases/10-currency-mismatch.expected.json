@@ -1,0 +1,43 @@
+{
+  "file": "10-currency-mismatch.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "CurrencyMismatch"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1107",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-55012",
+    "currency": "USD",
+    "lineItems": [
+      {
+        "description": "USB-C docking station",
+        "quantity": 10,
+        "unitPrice": {
+          "amount": 84.9,
+          "currency": "USD"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 849,
+          "currency": "USD"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 849,
+      "currency": "USD"
+    },
+    "taxTotal": {
+      "amount": 178.29,
+      "currency": "USD"
+    },
+    "total": {
+      "amount": 1027.29,
+      "currency": "USD"
+    }
+  }
+}

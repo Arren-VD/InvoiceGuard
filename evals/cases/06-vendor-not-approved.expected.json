@@ -1,0 +1,56 @@
+{
+  "file": "06-vendor-not-approved.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "VendorNotApproved"
+  ],
+  "invoice": {
+    "invoiceNumber": "DC-5518",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Driftwood Catering Ltd.",
+    "vendorVatId": "XX 1111 222 333",
+    "poNumber": "PO-60003",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Lunch buffet, per person",
+        "quantity": 20,
+        "unitPrice": {
+          "amount": 22,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 440,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Coffee and tea service",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 88.93,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 88.93,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 528.93,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 111.08,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 640.01,
+      "currency": "EUR"
+    }
+  }
+}

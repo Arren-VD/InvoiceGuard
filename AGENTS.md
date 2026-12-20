@@ -25,7 +25,7 @@ src/InvoiceGuard.Core/
 src/InvoiceGuard.McpServer/  thin stdio wrapper: process_invoice, list_exceptions, approve_invoice
 src/InvoiceGuard.Cli/        local runner: seed demo data, process or extract a file or folder
 tests/InvoiceGuard.Core.Tests/
-evals/                 labelled sample invoices + expected JSON, scored by the eval runner
+evals/                 11 synthetic invoices + expected JSON (generate.mjs), runner InvoiceGuard.Evals, scorer Core/Evals/EvalScorer.cs
 ```
 
 ## Rules for the product's AI calls

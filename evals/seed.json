@@ -1,0 +1,18 @@
+{
+  "vendors": [
+    { "vendorId": "V-001", "name": "Moonbeam Office Supply Co.", "vatId": "XX 0123 456 789", "contactEmail": "billing@moonbeam-office.example", "isApproved": true },
+    { "vendorId": "V-002", "name": "Driftwood Catering Ltd.", "vatId": "XX 1111 222 333", "contactEmail": "accounts@driftwood-catering.example", "isApproved": false },
+    { "vendorId": "V-003", "name": "Harborlight Print Studio", "vatId": "XX 4444 555 666", "contactEmail": "invoices@harborlight-print.example", "isApproved": true }
+  ],
+  "purchaseOrders": [
+    { "poNumber": "PO-55012", "vendorId": "V-001", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 2420.00, "currency": "EUR" } },
+    { "poNumber": "PO-60001", "vendorId": "V-001", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 9800.00, "currency": "EUR" } },
+    { "poNumber": "PO-60002", "vendorId": "V-003", "currency": "USD", "lines": [], "approvedTotal": { "amount": 1360.80, "currency": "USD" } },
+    { "poNumber": "PO-60003", "vendorId": "V-002", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 640.01, "currency": "EUR" } },
+    { "poNumber": "PO-60004", "vendorId": "V-001", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 500.00, "currency": "EUR" } }
+  ],
+  "autoApproveLimits": [
+    { "amount": 5000.00, "currency": "EUR" },
+    { "amount": 5000.00, "currency": "USD" }
+  ]
+}

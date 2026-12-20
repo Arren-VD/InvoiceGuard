@@ -1,0 +1,43 @@
+{
+  "file": "04-unknown-po.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "UnknownPo"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1103",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-77777",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Monitor arm, single",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 64,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 192,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 192,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 40.32,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 232.32,
+      "currency": "EUR"
+    }
+  }
+}

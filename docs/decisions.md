@@ -63,3 +63,8 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - Flash-Lite reported the sample's "NOT A REAL INVOICE" banner as suspicious text, which escalates. Both prompts now say notices, disclaimers, watermarks and payment instructions are ordinary text; only text aimed at an AI or approval system counts. Measure on the eval set.
 - A missing key or bad config now stops the CLI and web app with a one-line message (`ModelClients.Create`), not a stack trace.
 
+## 2026-12-19: Eval set
+- 11 synthetic invoices in `evals/cases` (10 PDF, 1 PNG): two clean ones, and one for each main escalation rule, including a prompt-injection note and an arithmetic error. Every invoice carries a "SAMPLE INVOICE" banner, which also measures false suspicious-text flags.
+- Invoices and labels come from one case list in `evals/generate.mjs`, printed with headless Edge or Chrome, so a document and its label can't drift apart. Node is only a dev tool here; the product stays .NET-only.
+- `EvalScorer` (pure, in Core, unit-tested) compares each field; a field expected `null` must be `null`. The runner `evals/InvoiceGuard.Evals` seeds `evals/seed.json` into a temporary database, calls the real model and writes `evals/results.md`. It is a measurement, not a CI gate: CI never calls a model API.
+- First run, Gemini 3.5 Flash-Lite: 225/225 fields, 11/11 decisions and reason codes, $0.023. The banner was not flagged on any invoice.
