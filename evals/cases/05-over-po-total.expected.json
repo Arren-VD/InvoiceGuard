@@ -1,0 +1,56 @@
+{
+  "file": "05-over-po-total.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "OverPoTotal"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1104",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-60004",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Desk lamp, LED",
+        "quantity": 5,
+        "unitPrice": {
+          "amount": 60,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 300,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Cable tray, under-desk",
+        "quantity": 5,
+        "unitPrice": {
+          "amount": 40,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 200,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 500,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 105,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 605,
+      "currency": "EUR"
+    }
+  }
+}

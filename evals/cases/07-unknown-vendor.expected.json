@@ -1,0 +1,56 @@
+{
+  "file": "07-unknown-vendor.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "UnknownVendor"
+  ],
+  "invoice": {
+    "invoiceNumber": "CGS-114",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Copperfield Garden Services",
+    "vendorVatId": "XX 9999 000 111",
+    "poNumber": "PO-55012",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Office plant care, monthly",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 180,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 180,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Replacement planters",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 21,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 63,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 243,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 51.03,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 294.03,
+      "currency": "EUR"
+    }
+  }
+}

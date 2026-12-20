@@ -1,0 +1,56 @@
+{
+  "file": "03-missing-po.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "MissingPoNumber"
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1102",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": null,
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Whiteboard markers, box of 12",
+        "quantity": 10,
+        "unitPrice": {
+          "amount": 8.4,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 84,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "A4 copy paper, 5 reams",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 21.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 131.4,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 215.4,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 45.23,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 260.63,
+      "currency": "EUR"
+    }
+  }
+}
