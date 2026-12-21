@@ -1,0 +1,80 @@
+{
+  "file": "18-messy-layout.pdf",
+  "decision": "AutoApproved",
+  "reasonCodes": [],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1111",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-60001",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Monitor 27 inch QHD, height-adjustable stand",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 312,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 936,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Wireless keyboard and mouse set",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 54.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 329.4,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Laptop sleeve, 14 inch",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 19.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 117,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Freight",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 45,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 45,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 1427.4,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 299.75,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 1727.15,
+      "currency": "EUR"
+    }
+  }
+}

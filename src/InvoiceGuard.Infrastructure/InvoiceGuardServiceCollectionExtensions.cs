@@ -25,7 +25,8 @@ public static class InvoiceGuardServiceCollectionExtensions
     private const string DefaultDatabasePath = "invoiceguard.db";
 
     /// <summary>
-    /// Registers <see cref="InvoicePipeline"/>, its agents and the SQLite stores as singletons. Nothing is built yet:
+    /// Registers <see cref="InvoicePipeline"/>, its agents and the SQLite stores (including the audit log's read side,
+    /// <see cref="IAuditQueries"/>) as singletons. Nothing is built yet:
     /// the options are validated and the model client starts when first resolved, so a command that only needs the
     /// database (seeding) runs without an API key. Resolve <see cref="InvoicePipeline"/> at startup to fail fast: a
     /// bad config or a missing key throws <see cref="InvalidOperationException"/> with a message a person can act on.
@@ -43,7 +44,9 @@ public static class InvoiceGuardServiceCollectionExtensions
         services.AddSingleton(provider => ModelClientFactory.Create(provider.GetRequiredService<InvoiceGuardOptions>()));
         services.AddSingleton(_ => new SqlitePoDatabase(connectionString));
         services.AddSingleton<IPoDatabase>(provider => provider.GetRequiredService<SqlitePoDatabase>());
-        services.AddSingleton<IAuditLog>(_ => new SqliteAuditLog(connectionString));
+        services.AddSingleton(_ => new SqliteAuditLog(connectionString));
+        services.AddSingleton<IAuditLog>(provider => provider.GetRequiredService<SqliteAuditLog>());
+        services.AddSingleton<IAuditQueries>(provider => provider.GetRequiredService<SqliteAuditLog>());
         services.AddSingleton<GuardedModelCaller>();
         services.AddSingleton<InvoiceExtractor>();
         services.AddSingleton<InvoiceVerifier>();

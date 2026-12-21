@@ -6,22 +6,22 @@ An AI invoice pipeline in C#/.NET: read PDF/image invoices, extract the data wit
 Rules, stack and layout are in `AGENTS.md`, the design in `docs/architecture.md`, past decisions in `docs/decisions.md`. Don't repeat them here.
 
 ## Current state (2026-12-21)
-- PRs #1 to #24 merged. `build` is a required check on main (repo public).
-- Branch `claude/project-thread-4gw7ac` (not pushed yet): clean-architecture refactor. Core has no packages; `InvoiceGuard.Infrastructure` holds the model clients, SQLite, `invoiceguard.json` and `AddInvoiceGuard()`; one test project per production project; CSP and security headers on the web app. No behaviour change in the pipeline. See `docs/decisions.md` 2026-12-21.
+- PRs #1 to #25 merged (25: clean-architecture refactor). `build` is a required check on main (repo public).
+- Branch `claude/project-thread-24lq7b` (not pushed yet): 8 harder eval cases (13 to 20) and the audit log read side in the web UI (review queue, decision history, cost per run). See `docs/decisions.md` 2026-12-21.
 - Run: `dotnet run --project src/InvoiceGuard.Web` (http://localhost:5080, seeds `samples/demo-data.json`), or the CLI `seed` / `process` / `extract`. Settings: `src/InvoiceGuard.Infrastructure/invoiceguard.json`, overridable with `InvoiceGuard__*` env vars.
 - Model: `gemini-3.5-flash-lite` (free tier). Limits: `RequestTimeoutSeconds` 90 per attempt, `MaxSecondsPerInvoice` 300, `MaxCostPerInvoiceUsd` 0.50.
-- Evals: 12 cases; last full run (first 11) 225/225 fields, 11/11 decisions, $0.023. Case 12 checked alone.
-- `dotnet build` clean (0 warnings), `dotnet test` 828/828 (Core 584, Infrastructure 192, Evals 52), `dotnet format` clean.
+- Evals: 20 cases; full run 2026-12-21 (`--pause 20`): 555/555 fields, 20/20 decisions and reason codes, $0.072.
+- `dotnet build` clean (0 warnings), `dotnet test` 888/888 (Core 586, Infrastructure 232, Evals 70), `dotnet format` clean.
 
 ## Next up
-0. Re-run the full eval (12 cases) when the Gemini per-minute quota allows; update `evals/results.md` and the README score.
-1. Read side of the audit log: an exceptions list and history in the web UI, cost per run from `model_calls`. Arren asked about it on 2026-12-21; agreed to do it after the refactor.
-2. MCP server (`process_invoice`, `list_exceptions`, `approve_invoice`), planned in `AGENTS.md`, not built.
-3. The web project has no automated endpoint tests (checked by hand after the refactor: 200 with security headers, health, 403 without header, 415 for non-invoice bytes).
+1. Evals that break it: the harder cases all passed, so add rougher ones (crumpled or partly cut photo, handwriting, a credit note, line-level PO drift). Also a German/French/Dutch phrase list for `InjectionScanner`: case 20 is caught only by the model agents today.
+2. MCP server (`list_exceptions` can use `IAuditQueries`) (`process_invoice`, `list_exceptions`, `approve_invoice`), planned in `AGENTS.md`, not built.
+3. The web project has no automated endpoint tests (checked by hand: security headers, health, 403 without header, 415 for non-invoice bytes, 400 for a bad `outcome`/`limit` on the audit endpoints, and the three audit tabs in a browser).
 4. Duplicate check only sees auto-approved invoices; manual approvals arrive with `approve_invoice`.
 5. PO matching is on the total only; line-level price/quantity drift against PO lines is not checked yet.
 6. A timeout during verification reports the extraction as Failed with no invoice, even though it had succeeded (the decision is still a correct `TimedOut` escalation).
-7. Portfolio extras: an animated demo GIF; harder eval cases (scans, rotated or blurry images, multi-page).
+7. Portfolio extras: an animated demo GIF; a screenshot of the review queue for the README.
+8. The review queue lists every escalation; there is no "resolved" state until manual approval exists (`approve_invoice`).
 
 ## Open risks / checks
 - Extraction schema is near the structured-outputs limit of 16 union-type (nullable) fields: 15 now.

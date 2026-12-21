@@ -28,9 +28,9 @@ src/InvoiceGuard.Core/            domain + pipeline; no package references (no S
   Data/, Audit/    IPoDatabase, IAuditLog
 src/InvoiceGuard.Infrastructure/  Gemini + Anthropic clients, SQLite PO database + audit log,
                                   invoiceguard.json (shared settings), AddInvoiceGuard() (shared wiring)
-src/InvoiceGuard.Web/             local web UI + API (localhost only)
+src/InvoiceGuard.Web/             local web UI + API (localhost only), incl. review queue and cost views
 src/InvoiceGuard.Cli/             seed demo data, process or extract a file or folder
-evals/                            12 synthetic invoices + expected JSON (generate.mjs), runner and scorer InvoiceGuard.Evals
+evals/                            20 synthetic invoices + expected JSON (generate.mjs), runner and scorer InvoiceGuard.Evals
 tests/                            one xUnit project per production project, same folder layout
 ```
 Planned, not built yet: `src/InvoiceGuard.McpServer/`, a thin stdio wrapper with `process_invoice`, `list_exceptions` and `approve_invoice`.

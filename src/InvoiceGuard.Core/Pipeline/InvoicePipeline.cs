@@ -129,8 +129,8 @@ public sealed class InvoicePipeline(
         try
         {
             await audit.RecordDecisionAsync(new DecisionAudit(_clock.GetUtcNow(), run.RunId, document.FileName,
-                vendor?.VendorId, invoice?.InvoiceNumber, decision.Outcome, decision.Reasons, run.SpentUsd),
-                cancellationToken);
+                vendor?.VendorId, invoice?.VendorName, invoice?.InvoiceNumber, invoice?.Total, decision.Outcome,
+                decision.Reasons, run.SpentUsd), cancellationToken);
             return decision;
         }
         catch (Exception ex) when (ex is not OperationCanceledException)

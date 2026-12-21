@@ -5,7 +5,8 @@ using InvoiceGuard.Infrastructure;
 using InvoiceGuard.Infrastructure.Sqlite;
 using InvoiceGuard.Web;
 
-// Local web UI and API: upload an invoice, get the extracted fields, issues, decision and email draft back.
+// Local web UI and API: upload an invoice, get the extracted fields, issues, decision and email draft back, and
+// browse the audit log (review queue, decision history, cost per run).
 // Listens on localhost only and has no login: it's a local demo, not a hosted service.
 // Credentials are read by the provider's SDK (GEMINI_API_KEY or ANTHROPIC_API_KEY), never by this program.
 
@@ -52,6 +53,7 @@ app.MapGet("/api/health", () => Results.Ok(new
     maxSecondsPerInvoice = options.MaxSecondsPerInvoice,
 }));
 app.MapPost("/api/invoices", InvoiceEndpoint.ProcessAsync);
+app.MapAuditEndpoints();
 
 app.Run();
 return 0;

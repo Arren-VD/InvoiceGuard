@@ -170,7 +170,8 @@ public class SqliteAuditLogTests : IDisposable
 
     private static DecisionAudit Decision(string? vendor = "V1", string? invoice = "INV-1",
         DecisionOutcome outcome = DecisionOutcome.AutoApproved, params DecisionReason[] reasons) =>
-        new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), "run", "inv.pdf", vendor, invoice, outcome, reasons, 0.0105m);
+        new(new DateTimeOffset(2026, 1, 2, 3, 4, 5, TimeSpan.Zero), "run", "inv.pdf", vendor, VendorName: "Vendor One",
+            invoice, Total: new Money(121.00m, "EUR"), outcome, reasons, 0.0105m);
 
     [Fact]
     public async Task RecordDecisionAsync_Entry_StoresAllFields()

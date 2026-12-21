@@ -83,6 +83,7 @@ public class InvoiceGuardServiceCollectionExtensionsTests : IDisposable
     [InlineData(typeof(SqlitePoDatabase))]
     [InlineData(typeof(IPoDatabase))]
     [InlineData(typeof(IAuditLog))]
+    [InlineData(typeof(IAuditQueries))]
     [InlineData(typeof(GuardedModelCaller))]
     [InlineData(typeof(InvoiceExtractor))]
     [InlineData(typeof(InvoiceVerifier))]
@@ -191,6 +192,19 @@ public class InvoiceGuardServiceCollectionExtensionsTests : IDisposable
             Config(new() { ["InvoiceGuard:DatabasePath"] = path })));
         _ = provider.GetRequiredService<IAuditLog>();
         Assert.True(File.Exists(path));
+    }
+
+    [Fact]
+    public void Resolve_AuditLogAndAuditQueries_AreTheSameSqliteAuditLogInstance()
+    {
+        using var provider = Build(new ServiceCollection().AddInvoiceGuard(
+            Config(new() { ["InvoiceGuard:DatabasePath"] = DbPath("same.db") })));
+
+        var log = provider.GetRequiredService<IAuditLog>();
+        var queries = provider.GetRequiredService<IAuditQueries>();
+
+        Assert.Same(log, queries);
+        Assert.IsType<SqliteAuditLog>(log);
     }
 
     // The default path is relative to the working directory, so it is checked on the connection string instead of

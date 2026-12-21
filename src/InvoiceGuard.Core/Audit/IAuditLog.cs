@@ -17,13 +17,19 @@ public sealed record ModelCallAudit(
     decimal EstimatedCostUsd,
     string Outcome);
 
-/// <summary>One row per decision. <see cref="VendorId"/> is from the PO database, so it is null for an unknown vendor.</summary>
+/// <summary>
+/// One row per decision. <see cref="VendorId"/> is from the PO database, so it is null for an unknown vendor;
+/// <see cref="VendorName"/>, <see cref="InvoiceNumber"/> and <see cref="Total"/> are as extracted, so a reviewer can
+/// tell invoices apart. All three are null when nothing was extracted.
+/// </summary>
 public sealed record DecisionAudit(
     DateTimeOffset Timestamp,
     string RunId,
     string FileName,
     string? VendorId,
+    string? VendorName,
     string? InvoiceNumber,
+    Money? Total,
     DecisionOutcome Outcome,
     IReadOnlyList<DecisionReason> Reasons,
     decimal CostUsd);

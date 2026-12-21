@@ -89,3 +89,11 @@ Arren chose Gemini's free tier for the product's runtime calls, because this is 
 - One test project per production project (`Core.Tests`, `Infrastructure.Tests`, `Evals.Tests`). `SqlitePoDatabase.VatKey`, a wrapper around `VatIds.Key`, was removed with its tests; their cases moved to `VatIdsTests`.
 - Package versions are pinned once in `Directory.Packages.props` (central package management), and the shared `TargetFramework` lives in `Directory.Build.props`.
 - Small hardening on the way: the SQLite connection string is built with `SqliteConnectionStringBuilder`, so a `;` in `DatabasePath` can't add keywords; the web app sends a strict Content-Security-Policy, `nosniff`, `DENY` framing and no referrer; CLI folder order and the eval case order are ordinal.
+
+## 2026-12-21: Harder evals and the audit read side
+- Eight harder eval cases, generated like the others so document and label can't drift: the scan and the photo are screenshots of a degraded page (seeded noise, so regenerating gives the same pixels), saved as an image-only PDF and a JPEG. Labels for cases 1 to 12 are unchanged.
+- The eval runner takes `--pause <seconds>` between invoices instead of a retry loop, to stay under the Gemini free tier's per-minute limit (ERR-8).
+- The review queue needs to tell invoices apart, so `decisions` now also stores the extracted vendor name, raw invoice number and total. Added as a schema step after the original tables (DAT-2), so existing databases upgrade in place; old rows show the invoice number key and no total.
+- Reads go through a separate port, `IAuditQueries`, implemented by the same `SqliteAuditLog` class so one class owns the table layout (DAT-6). The MCP `list_exceptions` tool can reuse it.
+- Costs are summed in C# as `decimal`, not with SQLite `SUM` (which would turn the text amounts into floating point, MON-6).
+- The audit endpoints are GET-only and need no custom header: without CORS another site can't read the answers, and `AllowedHosts` blocks DNS rebinding.

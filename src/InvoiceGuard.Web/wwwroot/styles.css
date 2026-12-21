@@ -70,3 +70,23 @@ button.secondary { background: var(--card); color: var(--text); border: 1px soli
 .stages li.done::before { content: "✓ "; }
 .stages li.active { color: var(--accent); border-color: var(--accent); font-weight: 600; }
 .stages li.active::before { content: "… "; }
+
+.tabs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 20px; border-bottom: 1px solid var(--border); }
+.tabs button {
+  background: none; color: var(--muted); border: 0; border-bottom: 3px solid transparent; border-radius: 0;
+  padding: 10px 14px; font-size: 15px;
+}
+.tabs button[aria-selected="true"] { color: var(--accent); border-bottom-color: var(--accent); font-weight: 600; }
+.badge:not(:empty) {
+  display: inline-block; min-width: 18px; padding: 0 6px; margin-left: 4px; border-radius: 999px;
+  background: var(--bad); color: #fff; font-size: 12px; line-height: 18px; text-align: center;
+}
+[role="tabpanel"] { padding-top: 8px; }
+
+table.audit { background: var(--card); border: 1px solid var(--border); border-radius: 10px; margin: 8px 0 24px; }
+table.audit th, table.audit td { text-align: left; vertical-align: top; }
+table.audit th.n, table.audit td.n { text-align: right; white-space: nowrap; }
+table.audit td:first-child, table.audit td.id { white-space: nowrap; }
+table.audit td.ok { color: var(--ok); font-weight: 600; }
+table.audit td.escalated { color: var(--bad); font-weight: 600; }
+.reasons.compact { margin: 0; padding-left: 0; list-style: none; font-size: 13px; }
