@@ -106,4 +106,39 @@ public class EvalArgumentsTests
     [Fact]
     public void TryParse_NullArguments_Throws() =>
         Assert.Throws<ArgumentNullException>(() => EvalArguments.TryParse(null!, out _, out _));
+
+    [Fact]
+    public void TryParse_NoSuite_RunsAll()
+    {
+        Assert.True(EvalArguments.TryParse([], out var parsed, out _));
+        Assert.Equal(EvalSuite.All, parsed!.Suite);
+    }
+
+    [Theory]
+    [InlineData("all", nameof(EvalSuite.All))]
+    [InlineData("invoices", nameof(EvalSuite.Invoices))]
+    [InlineData("retrieval", nameof(EvalSuite.Retrieval))]
+    public void TryParse_Suite_SetsSuite(string value, string expected)
+    {
+        Assert.True(EvalArguments.TryParse(["f", "--pause", "5", "--suite", value], out var parsed, out _));
+        Assert.Equal(expected, parsed!.Suite.ToString());
+        Assert.Equal("f", parsed.EvalsFolder);
+    }
+
+    [Theory]
+    [InlineData("Retrieval")]
+    [InlineData("rag")]
+    public void TryParse_UnknownSuite_Fails(string value)
+    {
+        Assert.False(EvalArguments.TryParse(["--suite", value], out var parsed, out var error));
+        Assert.Null(parsed);
+        Assert.Contains("--suite", error, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void TryParse_SuiteWithoutValue_Fails()
+    {
+        Assert.False(EvalArguments.TryParse(["--suite"], out _, out var error));
+        Assert.Contains("--suite", error, StringComparison.Ordinal);
+    }
 }

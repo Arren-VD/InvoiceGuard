@@ -15,7 +15,8 @@
     { "poNumber": "PO-60004", "vendorId": "V-001", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 500.00, "currency": "EUR" } },
     { "poNumber": "PO-60005", "vendorId": "V-004", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 4400.00, "currency": "EUR" } },
     { "poNumber": "PO-60006", "vendorId": "V-005", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 2400.00, "currency": "EUR" } },
-    { "poNumber": "PO-60007", "vendorId": "V-006", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 3500.00, "currency": "EUR" } }
+    { "poNumber": "PO-60007", "vendorId": "V-006", "currency": "EUR", "lines": [], "approvedTotal": { "amount": 3500.00, "currency": "EUR" } },
+    { "poNumber": "PO-60008", "vendorId": "V-003", "currency": "USD", "lines": [], "approvedTotal": { "amount": 1500.00, "currency": "USD" } }
   ],
   "autoApproveLimits": [
     { "amount": 5000.00, "currency": "EUR" },

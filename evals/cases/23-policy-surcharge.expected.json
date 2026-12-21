@@ -1,0 +1,62 @@
+{
+  "file": "23-policy-surcharge.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "ContractTermsViolation"
+  ],
+  "contractCitations": [
+    {
+      "document": "policy-purchasing",
+      "section": "3. Surcharges and fees"
+    }
+  ],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1114",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-60001",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Standing desk frame, dual motor",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 349.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 699,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Energy surcharge",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 34.95,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 34.95,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 733.95,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 154.13,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 888.08,
+      "currency": "EUR"
+    }
+  }
+}
