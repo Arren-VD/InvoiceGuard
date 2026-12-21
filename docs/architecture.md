@@ -13,7 +13,7 @@ flowchart TB
         cli[InvoiceGuard.Cli<br/>seed, extract, process]
         evals[InvoiceGuard.Evals<br/>eval runner + scorer]
     end
-    infra[InvoiceGuard.Infrastructure<br/>Gemini and Anthropic clients,<br/>SQLite stores, AddInvoiceGuard]
+    infra[InvoiceGuard.Infrastructure<br/>Gemini and Anthropic clients, embeddings,<br/>SQLite stores and knowledge index, AddInvoiceGuard]
     core[InvoiceGuard.Core<br/>domain, agents, rules, pipeline<br/>no package references]
     web --> infra
     cli --> infra
@@ -26,11 +26,11 @@ leak into the domain by accident: the compiler would refuse it.
 
 | Project | Responsibility | Depends on |
 | --- | --- | --- |
-| `InvoiceGuard.Core` | Domain records, the two agents, plain-code checks, `PolicyEngine`, `InvoicePipeline`, and the interfaces it needs (`IModelClient`, `IPoDatabase`, `IAuditLog`, `IAuditQueries`) | nothing |
-| `InvoiceGuard.Infrastructure` | `GeminiModelClient`, `AnthropicModelClient`, `SqlitePoDatabase`, `SqliteAuditLog`, the shared `invoiceguard.json` and `AddInvoiceGuard()`, the one place everything is wired | Core, the SDKs, SQLite |
+| `InvoiceGuard.Core` | Domain records, the three agents, retrieval (chunking, fusion, reranking, ingestion), plain-code checks, `PolicyEngine`, `InvoicePipeline`, and the interfaces it needs (`IModelClient`, `IEmbeddingClient`, `IKnowledgeIndex`, `IPoDatabase`, `IAuditLog`, `IAuditQueries`) | nothing |
+| `InvoiceGuard.Infrastructure` | `GeminiModelClient`, `AnthropicModelClient`, `GeminiEmbeddingClient`, `SqlitePoDatabase`, `SqliteAuditLog`, `SqliteKnowledgeIndex`, `KnowledgeFolder`, the shared `invoiceguard.json` and `AddInvoiceGuard()`, the one place everything is wired | Core, the SDKs, SQLite |
 | `InvoiceGuard.Web` | Upload endpoint that streams progress as NDJSON, read-only audit endpoints (review queue, decision history, cost per run), health endpoint, static page, security headers | Infrastructure |
-| `InvoiceGuard.Cli` | `seed`, `extract` and `process` for a file or a folder; JSON to stdout, progress to stderr | Infrastructure |
-| `InvoiceGuard.Evals` | Runs the labelled invoices through the real pipeline and scores them | Infrastructure |
+| `InvoiceGuard.Cli` | `seed`, `ingest`, `extract` and `process` for a file or a folder; JSON to stdout, progress to stderr | Infrastructure |
+| `InvoiceGuard.Evals` | Runs the labelled invoices through the real pipeline and the labelled queries through retrieval, and scores them | Infrastructure |
 
 Each production project has its own test project under `tests/`, with the same folder layout.
 
@@ -42,10 +42,12 @@ Core is grouped by feature. Each folder is a namespace.
 | --- | --- |
 | `Domain/` | `Invoice`, `LineItem`, `Money`, `PurchaseOrder`, `Vendor`, `VerificationResult`, `Decision` and `ReasonCode`, `InvoiceDocument`, `VatIds` |
 | `Configuration/` | `InvoiceGuardOptions`, validated once at startup (ARC-9) |
-| `AI/` | `IModelClient`, the request and response records, and `GuardedModelCaller`, which every model call goes through (ARC-3) |
+| `AI/` | `IModelClient`, `IEmbeddingClient`, the request and response records, and `GuardedModelCaller`, which every model and embedding call goes through (ARC-3) |
 | `Cost/` | `InvoiceRun` (one invoice's spend, cap and time limit) and `CostCalculator` |
 | `Extraction/` | Agent 1, `InvoiceExtractor`: the document goes in, JSON matching `Invoice` comes out |
 | `Verification/` | Agent 2, `InvoiceVerifier`, plus `DeterministicChecks` (fields, currencies, arithmetic) and `InjectionScanner` |
+| `Retrieval/` | Knowledge documents and clauses, `DocumentChunker`, `KnowledgeIngester`, `ClauseRetriever` (hybrid search), `ReciprocalRankFusion`, `ClauseReranker`, and `IKnowledgeIndex` |
+| `Contracts/` | Agent 3, `ContractTermsChecker`: checks payment terms, prices and fees against retrieved clauses, with citations |
 | `Policy/` | `PolicyEngine`, the only code that makes a `Decision` (ARC-5) |
 | `Email/` | `VendorEmailDrafter`: a fixed template per reason code, never sent |
 | `Pipeline/` | `InvoicePipeline`, the fixed flow and the per-invoice error boundary |
@@ -59,6 +61,7 @@ sequenceDiagram
     participant P as InvoicePipeline
     participant E as InvoiceExtractor
     participant V as InvoiceVerifier
+    participant C as ContractTermsChecker
     participant G as GuardedModelCaller
     participant DB as IPoDatabase
     participant R as PolicyEngine
@@ -74,6 +77,10 @@ sequenceDiagram
         P->>V: VerifyAsync
     end
     P->>DB: vendor, PO, auto-approve limit
+    opt Retrieval configured, verified cleanly, vendor known
+        P->>C: CheckAsync (hybrid search, rerank, check with citations)
+        C->>G: EmbedAsync, CallStructuredAsync
+    end
     P->>A: was this invoice approved before?
     P->>R: Decide(PolicyInput)
     P->>A: RecordDecisionAsync
@@ -91,11 +98,59 @@ an escalation with a reason code. No error path can end in `AutoApproved` (ERR-4
 | Check the JSON against the document | Verifier | Required fields, one currency, every sum recomputed |
 | Spot injected instructions | Both agents report them | `InjectionScanner` checks the extracted text on its own (EN, DE, FR, NL) |
 | Stay within budget | Never | `GuardedModelCaller`: per-invoice cost cap, daily spend and call limits, fallback model |
+| Find the contract clauses that apply | Embeddings (vector search) and a reranker | Keyword search (BM25), the vendor and date filter, rank fusion, query building |
+| Check terms against the contract | Contract checker, citing a clause and quoting it | The citation must be a clause it was given and the quote must be in it; payment days are computed in code |
 | Approve or escalate | Never | `PolicyEngine` |
 | Email to the vendor | Never | Fixed sentence per reason code |
 
 The prompts and JSON schemas are `const` strings in `InvoiceExtractor` and `InvoiceVerifier`, next to the code that
 parses the answers (AI-4, AI-6).
+
+## Contracts and policies (retrieval)
+
+The contract-terms check is retrieval-augmented generation (RAG) over the buyer's vendor contracts and purchasing
+policies: the model judges an invoice against the clauses that apply to it, not against what it remembers.
+
+```mermaid
+flowchart LR
+    subgraph ingest[Ingestion: CLI ingest, web startup, eval runner]
+        md[Markdown documents<br/>front matter: vendor, dates] --> chunk[DocumentChunker<br/>one clause per section]
+        chunk --> emb1[Embed in batches<br/>RETRIEVAL_DOCUMENT]
+        emb1 --> idx[(SQLite: clauses,<br/>FTS5, vectors)]
+    end
+    subgraph query[Per invoice]
+        inv[Extracted invoice] --> q[ContractQueries<br/>a query per term]
+        q --> kw[BM25 top k] & vec[Cosine top k]
+        idx --> kw & vec
+        kw & vec --> rrf[Reciprocal rank fusion]
+        rrf --> rr[Reranker<br/>model scores 0-3]
+        rr --> chk[Contract checker<br/>finding = clause id + quote]
+        chk --> val[Parser: cited clause given?<br/>quote in clause?]
+    end
+    val --> pol[PolicyEngine]
+```
+
+- **Ingestion.** `KnowledgeIngester` takes the whole knowledge base (`samples/knowledge`), chunks each document along
+  its `##` sections (`DocumentChunker`, packed to `MaxClauseChars`), embeds the clauses with their title and heading,
+  and replaces the document in one transaction. A document whose fingerprint (text, metadata, chunking and embedding
+  settings) is unchanged is skipped; one that is gone from the folder is removed, so stale clauses can't answer.
+- **Retrieval.** `ContractQueries` builds one query per term (payment period, surcharges, each line item's price).
+  `ClauseRetriever` searches each query by keywords (FTS5, BM25) and by meaning (cosine over the embeddings), with the
+  vendor and invoice-date filter inside the index, so another vendor's contract or an expired one never comes back.
+  `ReciprocalRankFusion` merges all the ranked lists by rank alone, so the two scales need no tuning.
+- **Reranking.** `ClauseReranker` asks the model to score every fused candidate 0 to 3 for the terms being checked and
+  keeps the best `ClausesForCheck`. It can only reorder and drop what search found.
+- **Grounded check.** `ContractTermsChecker` sends the invoice's terms and the clauses as delimited data. Each finding
+  must cite a clause id it was given and quote that clause word for word; the parser rejects anything else, and the
+  model is asked once more. A finding that does not comply escalates as `ContractTermsViolation`, with the citation in
+  the reason; a check that can't finish escalates as `ContractCheckIncomplete` (fail closed).
+- **Seams.** `IEmbeddingClient` and `IKnowledgeIndex` are Core interfaces, so a different embedding API or a vector
+  database (or the `sqlite-vec` extension) can replace Gemini and the in-process cosine search without touching Core.
+  Exact cosine over a few thousand clauses takes milliseconds; that is the scale this is built for.
+- **Evals.** `evals/retrieval.json` labels 16 queries with the sections that answer them; the runner scores recall@k
+  and MRR for keyword, vector, hybrid and reranked search. The invoice cases score the contract check's faithfulness
+  (findings grounded in a retrieved clause and quoted verbatim, checked independently of the parser), citation
+  accuracy and context recall.
 
 ## Storage
 
@@ -103,6 +158,8 @@ One SQLite file (`DatabasePath`, default `invoiceguard.db`) holds:
 
 - **Reference data:** `vendors`, `purchase_orders`, `purchase_order_lines` and `approval_limits`. The pipeline reads
   them for every invoice. They are only written by `seed`.
+- **Knowledge index:** `knowledge_documents` (metadata and fingerprint), `knowledge_clauses` (text and a float32
+  embedding blob) and the FTS5 table `knowledge_clauses_fts`. Written only by ingestion.
 - **Audit log:** `model_calls` (model, tokens, latency, estimated cost and outcome of every call) and `decisions`.
   Triggers make both tables append-only (DAT-4). `decisions` is also read for the duplicate-invoice check, and with
   the extracted vendor name, invoice number and total it feeds the web UI's review queue and decision history;

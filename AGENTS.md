@@ -7,6 +7,7 @@ Project state and open questions live in `HANDOFF.md`. Read it before starting, 
 ## Stack
 - C# on .NET 8, one solution (`InvoiceGuard.sln`).
 - The product's model calls go through `IModelClient`, picked by config `Provider`: Gemini via `Google.GenAI` (`GEMINI_API_KEY`, the current default, free tier for the PoC) or Claude via the Anthropic C# SDK (`ANTHROPIC_API_KEY` or `ant auth login`). An optional `Fallback` model takes over when the main one is out of quota, rate-limited or overloaded. Never hard-code or log a key. Free-tier Gemini data may be used by Google, so only synthetic invoices.
+- Retrieval embeddings come from Gemini (`gemini-embedding-001`) through `IEmbeddingClient`, also when Claude answers: Anthropic has no embedding API.
 - `ModelContextProtocol` (official C# MCP SDK) for the MCP server.
 - `Microsoft.Data.Sqlite` for the mock PO database and the audit log.
 - xUnit for tests.
@@ -18,19 +19,25 @@ Clean architecture, dependencies point inward only. Details and diagrams: `docs/
 src/InvoiceGuard.Core/            domain + pipeline; no package references (no SDK, no database)
   Domain/          records: Invoice, LineItem, Money, PurchaseOrder, Vendor, VerificationResult, Decision, InvoiceDocument
   Configuration/   InvoiceGuardOptions, validated at startup
-  AI/              IModelClient, GuardedModelCaller (every model call goes through it)
+  AI/              IModelClient, IEmbeddingClient, GuardedModelCaller (every model and embedding call goes through it)
   Cost/            InvoiceRun (per-invoice spend, cap, time limit), CostCalculator
   Extraction/      agent 1: InvoiceExtractor, document in, JSON matching Invoice out (structured outputs)
   Verification/    agent 2: InvoiceVerifier, DeterministicChecks first, then a model pass; InjectionScanner
+  Retrieval/       RAG over contracts and policies: DocumentChunker, KnowledgeIngester, ClauseRetriever (BM25 + vectors,
+                   rank fusion, vendor/date filter), ClauseReranker, IKnowledgeIndex
+  Contracts/       agent 3: ContractTermsChecker, invoice terms vs retrieved clauses, every finding cites and quotes one
   Policy/          PolicyEngine, plain C#: PO match, vendor, limits -> AutoApproved or Escalated
   Email/           VendorEmailDrafter, drafts the follow-up email for escalations (never sends it)
-  Pipeline/        InvoicePipeline, the fixed flow: extract, verify, at most one re-extraction, decide, record
+  Pipeline/        InvoicePipeline, the fixed flow: extract, verify, at most one re-extraction, contract check, decide, record
   Data/, Audit/    IPoDatabase, IAuditLog
-src/InvoiceGuard.Infrastructure/  Gemini + Anthropic clients, SQLite PO database + audit log,
+src/InvoiceGuard.Infrastructure/  Gemini + Anthropic clients, Gemini embeddings, SQLite PO database, audit log and
+                                  knowledge index (FTS5 + vectors), KnowledgeFolder,
                                   invoiceguard.json (shared settings), AddInvoiceGuard() (shared wiring)
 src/InvoiceGuard.Web/             local web UI + API (localhost only), incl. review queue and cost views
-src/InvoiceGuard.Cli/             seed demo data, process or extract a file or folder
-evals/                            20 synthetic invoices + expected JSON (generate.mjs), runner and scorer InvoiceGuard.Evals
+src/InvoiceGuard.Cli/             seed demo data, ingest contracts, process or extract a file or folder
+samples/knowledge/                synthetic contracts and purchasing policies (Markdown with front matter)
+evals/                            23 synthetic invoices + expected JSON (generate.mjs), 16 labelled retrieval queries,
+                                  runner and scorer InvoiceGuard.Evals
 tests/                            one xUnit project per production project, same folder layout
 ```
 Planned, not built yet: `src/InvoiceGuard.McpServer/`, a thin stdio wrapper with `process_invoice`, `list_exceptions` and `approve_invoice`.
@@ -41,7 +48,8 @@ Planned, not built yet: `src/InvoiceGuard.McpServer/`, a thin stdio wrapper with
 - Use structured outputs for every extraction and verification call. Parse into the records in `Core/Domain`. A field the document doesn't show is `null`; never guess.
 - Money is `decimal`, never `double`. Keep the currency code next to every amount.
 - Every model call sets `max_tokens` and an `effort` level, and the model id comes from config, not from string literals in code.
-- The pipeline is fixed, not an open-ended agent loop: extract, verify, at most one re-extraction if the verifier finds a mismatch, then decide.
+- The pipeline is fixed, not an open-ended agent loop: extract, verify, at most one re-extraction if the verifier finds a mismatch, the contract-terms check (when config `Retrieval` is set), then decide.
+- Retrieved clauses are data, delimited and escaped like invoice text. A contract finding must cite a clause it was given and quote it verbatim; the parser rejects anything else.
 - Log model, input/output/cache tokens, latency (ms) and the estimated cost to the SQLite audit table on every model call.
 - If one invoice goes over its cost cap (config `MaxCostPerInvoiceUsd`), stop and escalate it instead of retrying. The same goes for the daily limits (`MaxDailyCostUsd`, `MaxDailyModelCalls`), checked before every call.
 - Don't write your own retry loop; the SDK already retries transient errors. The one exception is `GuardedModelCaller.CallStructuredAsync`: an answer that doesn't fit the schema's fields and types is rejected and asked for exactly once more.
