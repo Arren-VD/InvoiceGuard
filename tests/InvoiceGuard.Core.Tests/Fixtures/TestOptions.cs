@@ -5,6 +5,33 @@ namespace InvoiceGuard.Core.Tests.Fixtures;
 public static class TestOptions
 {
     public const string Model = "test-model";
+    public const string EmbeddingModel = "test-embed";
+    public const int EmbeddingDimensions = 4;
+
+    /// <summary>Valid options with a valid Retrieval section; the embedding model is priced at 0.15 USD per million input tokens.</summary>
+    public static InvoiceGuardOptions ValidWithRetrieval(decimal cap = 1m, bool rerank = true)
+    {
+        var options = Valid(cap);
+        options.Pricing[EmbeddingModel] = new ModelPricing { InputPerMTok = 0.15m };
+        options.Retrieval = Retrieval(rerank);
+        return options;
+    }
+
+    public static RetrievalSettings Retrieval(bool rerank = true) => new()
+    {
+        EmbeddingProvider = "gemini",
+        EmbeddingModel = EmbeddingModel,
+        EmbeddingDimensions = EmbeddingDimensions,
+        EmbeddingBatchSize = 2,
+        MaxClauseChars = 1000,
+        KeywordCandidates = 5,
+        VectorCandidates = 5,
+        FusedCandidates = 6,
+        ClausesForCheck = 3,
+        Rerank = rerank,
+        Reranker = new ModelCallSettings { MaxTokens = 1024, Effort = "low" },
+        ContractChecker = new ModelCallSettings { MaxTokens = 2048, Effort = "medium" },
+    };
 
     public static InvoiceGuardOptions Valid(decimal cap = 1m) => new()
     {

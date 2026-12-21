@@ -17,12 +17,14 @@ namespace InvoiceGuard.Core.AI;
 /// </list>
 /// </summary>
 /// <param name="fallback">The model to use when the main one is unavailable; null for none.</param>
+/// <param name="embeddings">The embedding client for retrieval; null when config <c>Retrieval</c> is not set.</param>
 public sealed class GuardedModelCaller(
     IModelClient client,
     IAuditLog audit,
     InvoiceGuardOptions options,
     TimeProvider? clock = null,
-    ModelFallback? fallback = null)
+    ModelFallback? fallback = null,
+    IEmbeddingClient? embeddings = null)
 {
     /// <summary>Suffix on the agent name in the audit log for the one call that follows an invalid answer.</summary>
     public const string RetrySuffix = "-retry";
@@ -91,6 +93,60 @@ public sealed class GuardedModelCaller(
             retriedInvalid is null ? null : $"{retriedInvalid} (the answer was invalid twice)", Retried: true);
     }
 
+    /// <summary>
+    /// Embeds a batch of texts under the same guardrails as a model call: cost cap and daily limits first, then one
+    /// audit row with the input tokens and the cost. There is no fallback: vectors from another model can't be
+    /// compared with the index. An answer with the wrong number or size of vectors is paid for but not used;
+    /// <see cref="EmbeddingCallResult.InvalidOutput"/> then says why.
+    /// </summary>
+    public async Task<EmbeddingCallResult> EmbedAsync(InvoiceRun run, string agent, EmbeddingRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(run);
+        ArgumentNullException.ThrowIfNull(request);
+        if (embeddings is null)
+            throw new InvalidOperationException("No embedding client is configured; set config 'Retrieval'.");
+        if (await CheckLimitsAsync(run, cancellationToken) is { } skipped)
+            return new EmbeddingCallResult(skipped, null, null);
+
+        EmbeddingResponse response;
+        try
+        {
+            response = await embeddings.EmbedAsync(request, cancellationToken);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            await AuditCancelledAsync(run, agent, request.Model);
+            throw;
+        }
+        catch (Exception ex)
+        {
+            var (failed, _) = await FailAsync(run, agent, request.Model, ex, cancellationToken);
+            return new EmbeddingCallResult(failed, null, null);
+        }
+
+        // An embedding call bills input tokens only; as a ModelResponse it is costed and audited like any other call.
+        var asModelResponse = new ModelResponse(response.Model, Text: null, StopReason: "end_turn",
+            new TokenUsage(response.InputTokens, 0, 0, 0), response.LatencyMs);
+        var call = await AccountAsync(run, agent, request.Model, maxTokens: 0, asModelResponse, cancellationToken);
+        var invalid = InvalidVectors(request, response.Vectors);
+        return new EmbeddingCallResult(call, invalid is null ? response.Vectors : null, invalid);
+    }
+
+    private static string? InvalidVectors(EmbeddingRequest request, IReadOnlyList<float[]>? vectors)
+    {
+        if (vectors is null || vectors.Count != request.Texts.Count)
+            return $"The embedding API returned {vectors?.Count ?? 0} vectors for {request.Texts.Count} texts.";
+        for (var i = 0; i < vectors.Count; i++)
+        {
+            if (vectors[i] is not { } vector || vector.Length != request.Dimensions)
+                return $"Vector {i} has {vectors[i]?.Length ?? 0} values, not the configured {request.Dimensions}.";
+            if (!vector.All(float.IsFinite) || vector.All(v => v == 0f))
+                return $"Vector {i} is not usable (a value that isn't a finite number, or all zeros).";
+        }
+        return null;
+    }
+
     /// <summary>Null when the call may go ahead; otherwise the skipped result that says which limit stopped it.</summary>
     private async Task<CallResult?> CheckLimitsAsync(InvoiceRun run, CancellationToken cancellationToken)
     {
@@ -135,44 +191,56 @@ public sealed class GuardedModelCaller(
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
-            // Cancelled by the caller (Ctrl+C, a closed browser tab, the per-invoice deadline). The call may still
-            // be billed, so it goes on record before the cancellation continues. CancellationToken.None: the
-            // caller's token is already cancelled and would skip the write.
-            await TryAuditAsync(new ModelCallAudit(
-                _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
-                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: "cancelled"),
-                CancellationToken.None);
+            await AuditCancelledAsync(run, agent, request.Model);
             throw;
         }
         catch (Exception ex)
         {
-            // An OperationCanceledException the caller didn't ask for is the SDK's per-attempt timeout.
-            // ModelApiException already carries a short message for people; its raw detail goes to the audit row.
-            var (apiError, outcome) = ex switch
-            {
-                ModelApiException api => (api.Message, $"api_error: {api.Kind}: {Shorten(api.Detail, 1000)}"),
-                OperationCanceledException => (
-                    $"The model API timed out (no answer within {options.RequestTimeoutSeconds} s per attempt, " +
-                    "after the SDK's retries). The provider may be overloaded; try again later.",
-                    $"api_error: timeout: {ex.GetType().Name}"),
-                _ => ($"{ex.GetType().Name}: {Shorten(ex.Message, 300)}",
-                    $"api_error: {ex.GetType().Name}: {Shorten(ex.Message, 1000)}"),
-            };
-            var auditError = await TryAuditAsync(new ModelCallAudit(
-                _clock.GetUtcNow(), run.RunId, agent, request.Model, ServedModel: null,
-                0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: outcome),
-                cancellationToken);
-            // Report the API error first; an audit failure on top of it must not hide it.
-            return (new CallResult(CallStatus.ApiError, null,
-                auditError is null ? apiError : $"{apiError} (also: {auditError})"), ex as ModelApiException);
+            return await FailAsync(run, agent, request.Model, ex, cancellationToken);
         }
 
-        return (await AccountAsync(run, agent, request, response, cancellationToken), null);
+        return (await AccountAsync(run, agent, request.Model, request.MaxTokens, response, cancellationToken), null);
+    }
+
+    /// <summary>
+    /// Cancelled by the caller (Ctrl+C, a closed browser tab, the per-invoice deadline). The call may still be billed,
+    /// so it goes on record before the cancellation continues. CancellationToken.None: the caller's token is already
+    /// cancelled and would skip the write.
+    /// </summary>
+    private Task<string?> AuditCancelledAsync(InvoiceRun run, string agent, string model) =>
+        TryAuditAsync(new ModelCallAudit(
+            _clock.GetUtcNow(), run.RunId, agent, model, ServedModel: null,
+            0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: "cancelled"),
+            CancellationToken.None);
+
+    /// <summary>Audits a failed call and turns the exception into an <see cref="CallStatus.ApiError"/> result.</summary>
+    private async Task<(CallResult Result, ModelApiException? ApiError)> FailAsync(
+        InvoiceRun run, string agent, string model, Exception ex, CancellationToken cancellationToken)
+    {
+        // An OperationCanceledException the caller didn't ask for is the SDK's per-attempt timeout.
+        // ModelApiException already carries a short message for people; its raw detail goes to the audit row.
+        var (apiError, outcome) = ex switch
+        {
+            ModelApiException api => (api.Message, $"api_error: {api.Kind}: {Shorten(api.Detail, 1000)}"),
+            OperationCanceledException => (
+                $"The model API timed out (no answer within {options.RequestTimeoutSeconds} s per attempt, " +
+                "after the SDK's retries). The provider may be overloaded; try again later.",
+                $"api_error: timeout: {ex.GetType().Name}"),
+            _ => ($"{ex.GetType().Name}: {Shorten(ex.Message, 300)}",
+                $"api_error: {ex.GetType().Name}: {Shorten(ex.Message, 1000)}"),
+        };
+        var auditError = await TryAuditAsync(new ModelCallAudit(
+            _clock.GetUtcNow(), run.RunId, agent, model, ServedModel: null,
+            0, 0, 0, 0, LatencyMs: 0, EstimatedCostUsd: 0m, Outcome: outcome),
+            cancellationToken);
+        // Report the API error first; an audit failure on top of it must not hide it.
+        return (new CallResult(CallStatus.ApiError, null,
+            auditError is null ? apiError : $"{apiError} (also: {auditError})"), ex as ModelApiException);
     }
 
     /// <summary>Adds the cost of an answered call to the invoice and writes its audit row.</summary>
-    private async Task<CallResult> AccountAsync(
-        InvoiceRun run, string agent, ModelRequest request, ModelResponse response, CancellationToken cancellationToken)
+    private async Task<CallResult> AccountAsync(InvoiceRun run, string agent, string requestedModel, int maxTokens,
+        ModelResponse response, CancellationToken cancellationToken)
     {
         // The call is already paid for: a pricing problem must not skip the audit row below.
         decimal cost;
@@ -198,7 +266,7 @@ public sealed class GuardedModelCaller(
         };
 
         var auditFailure = await TryAuditAsync(new ModelCallAudit(
-            _clock.GetUtcNow(), run.RunId, agent, request.Model, response.Model,
+            _clock.GetUtcNow(), run.RunId, agent, requestedModel, response.Model,
             response.Usage.InputTokens, response.Usage.OutputTokens,
             response.Usage.CacheCreationInputTokens, response.Usage.CacheReadInputTokens,
             response.LatencyMs, cost,
@@ -213,7 +281,7 @@ public sealed class GuardedModelCaller(
         var error = status switch
         {
             CallStatus.Refused => "The model declined to process this document.",
-            CallStatus.Truncated => $"The answer hit max_tokens ({request.MaxTokens}) and is incomplete.",
+            CallStatus.Truncated => $"The answer hit max_tokens ({maxTokens}) and is incomplete.",
             _ => null,
         };
         return new CallResult(status, response, error);

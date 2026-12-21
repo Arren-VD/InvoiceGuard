@@ -19,6 +19,7 @@ public static class VendorEmailDrafter
         ReasonCode.UnknownPo,
         ReasonCode.CurrencyMismatch,
         ReasonCode.OverPoTotal,
+        ReasonCode.ContractTermsViolation,
     };
 
     private const int MaxReferenceLength = 40;
@@ -30,6 +31,8 @@ public static class VendorEmailDrafter
         ReasonCode.UnknownPo => "We could not find the purchase order quoted on the invoice.",
         ReasonCode.CurrencyMismatch => "The invoice currency does not match the purchase order.",
         ReasonCode.OverPoTotal => "The invoice total is higher than the purchase order allows.",
+        ReasonCode.ContractTermsViolation =>
+            "The invoice does not match the terms of our agreement with you (prices, payment terms or fees).",
         _ => null,
     };
 

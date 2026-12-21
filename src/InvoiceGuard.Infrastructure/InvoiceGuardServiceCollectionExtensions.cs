@@ -1,9 +1,11 @@
 using InvoiceGuard.Core.AI;
 using InvoiceGuard.Core.Audit;
 using InvoiceGuard.Core.Configuration;
+using InvoiceGuard.Core.Contracts;
 using InvoiceGuard.Core.Data;
 using InvoiceGuard.Core.Extraction;
 using InvoiceGuard.Core.Pipeline;
+using InvoiceGuard.Core.Retrieval;
 using InvoiceGuard.Core.Verification;
 using InvoiceGuard.Infrastructure.AI;
 using InvoiceGuard.Infrastructure.Sqlite;
@@ -25,7 +27,8 @@ public static class InvoiceGuardServiceCollectionExtensions
     private const string DefaultDatabasePath = "invoiceguard.db";
 
     /// <summary>
-    /// Registers <see cref="InvoicePipeline"/>, its agents and the SQLite stores (including the audit log's read side,
+    /// Registers <see cref="InvoicePipeline"/>, its agents, retrieval (when config <c>Retrieval</c> is set) and the SQLite
+    /// stores (including the knowledge index and the audit log's read side,
     /// <see cref="IAuditQueries"/>) as singletons. Nothing is built yet:
     /// the options are validated and the model client starts when first resolved, so a command that only needs the
     /// database (seeding) runs without an API key. Resolve <see cref="InvoicePipeline"/> at startup to fail fast: a
@@ -47,16 +50,31 @@ public static class InvoiceGuardServiceCollectionExtensions
         services.AddSingleton(_ => new SqliteAuditLog(connectionString));
         services.AddSingleton<IAuditLog>(provider => provider.GetRequiredService<SqliteAuditLog>());
         services.AddSingleton<IAuditQueries>(provider => provider.GetRequiredService<SqliteAuditLog>());
+        services.AddSingleton(_ => new SqliteKnowledgeIndex(connectionString));
+        services.AddSingleton<IKnowledgeIndex>(provider => provider.GetRequiredService<SqliteKnowledgeIndex>());
         services.AddSingleton(provider =>
         {
             var options = provider.GetRequiredService<InvoiceGuardOptions>();
             return new GuardedModelCaller(provider.GetRequiredService<IModelClient>(),
                 provider.GetRequiredService<IAuditLog>(), options, provider.GetRequiredService<TimeProvider>(),
-                ModelClientFactory.CreateFallback(options));
+                ModelClientFactory.CreateFallback(options), ModelClientFactory.CreateEmbeddingClient(options));
         });
         services.AddSingleton<InvoiceExtractor>();
         services.AddSingleton<InvoiceVerifier>();
-        services.AddSingleton<InvoicePipeline>();
+        // Retrieval and the contract check exist only with config 'Retrieval'; resolving them without it throws.
+        services.AddSingleton<ClauseRetriever>();
+        services.AddSingleton<ClauseReranker>();
+        services.AddSingleton<ContractTermsChecker>();
+        services.AddSingleton<KnowledgeIngester>();
+        services.AddSingleton(provider => new InvoicePipeline(
+            provider.GetRequiredService<InvoiceExtractor>(),
+            provider.GetRequiredService<InvoiceVerifier>(),
+            provider.GetRequiredService<IPoDatabase>(),
+            provider.GetRequiredService<IAuditLog>(),
+            provider.GetRequiredService<TimeProvider>(),
+            provider.GetRequiredService<InvoiceGuardOptions>().Retrieval is null
+                ? null
+                : provider.GetRequiredService<ContractTermsChecker>()));
         return services;
     }
 

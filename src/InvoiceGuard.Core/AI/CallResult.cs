@@ -45,3 +45,14 @@ public sealed record StructuredCallResult<T>(CallResult Call, T? Value, string? 
 
 /// <summary>A second model that takes over when the main one is out of quota, rate-limited or overloaded.</summary>
 public sealed record ModelFallback(IModelClient Client, string Model);
+
+/// <summary>
+/// What an embedding call through <see cref="GuardedModelCaller"/> returned. <see cref="Vectors"/> is null when the
+/// call didn't answer or its answer was unusable; <see cref="InvalidOutput"/> then says what was wrong with the answer
+/// (null when the call itself failed, see <see cref="CallResult.Error"/>).
+/// </summary>
+public sealed record EmbeddingCallResult(CallResult Call, IReadOnlyList<float[]>? Vectors, string? InvalidOutput)
+{
+    /// <summary>Why there are no vectors, for people; null when there are.</summary>
+    public string? Error => Vectors is not null ? null : InvalidOutput ?? Call.Error ?? "The embedding call failed.";
+}

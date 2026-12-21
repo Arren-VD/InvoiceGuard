@@ -14,6 +14,12 @@ public sealed class WebOptions
     /// <summary>Synthetic demo data loaded into the PO database at startup, relative to the content root; empty for none.</summary>
     public string? SeedDataPath { get; set; }
 
+    /// <summary>
+    /// Synthetic contracts and policies indexed at startup when config <c>Retrieval</c> is set, relative to the content
+    /// root; empty for none. Unchanged documents are skipped, so only the first start (or an edit) calls the API.
+    /// </summary>
+    public string? KnowledgePath { get; set; }
+
     public long MaxRequestBytes => MaxUploadBytes + MultipartOverheadBytes;
 
     /// <summary>Throws if a setting is out of range, naming the setting (ARC-9).</summary>

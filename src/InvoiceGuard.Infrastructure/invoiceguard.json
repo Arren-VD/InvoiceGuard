@@ -17,8 +17,29 @@
       "Effort": "medium"
     },
     "AmountTolerance": 0.01,
+    "Retrieval": {
+      "EmbeddingProvider": "gemini",
+      "EmbeddingModel": "gemini-embedding-001",
+      "EmbeddingDimensions": 768,
+      "EmbeddingBatchSize": 100,
+      "MaxClauseChars": 1200,
+      "KeywordCandidates": 8,
+      "VectorCandidates": 8,
+      "FusedCandidates": 12,
+      "ClausesForCheck": 6,
+      "Rerank": true,
+      "Reranker": {
+        "MaxTokens": 4000,
+        "Effort": "low"
+      },
+      "ContractChecker": {
+        "MaxTokens": 8000,
+        "Effort": "medium"
+      }
+    },
     "Pricing": {
       "gemini-3.5-flash-lite": { "InputPerMTok": 0.30, "OutputPerMTok": 2.50, "CacheWritePerMTok": 0.00, "CacheReadPerMTok": 0.03 },
+      "gemini-embedding-001": { "InputPerMTok": 0.15, "OutputPerMTok": 0.00, "CacheWritePerMTok": 0.00, "CacheReadPerMTok": 0.00 },
       "gemini-3.8-flash": { "InputPerMTok": 1.50, "OutputPerMTok": 7.50, "CacheWritePerMTok": 0.00, "CacheReadPerMTok": 0.15 },
       "claude-opus-5-5": { "InputPerMTok": 4.00, "OutputPerMTok": 20.00, "CacheWritePerMTok": 5.00, "CacheReadPerMTok": 0.20 },
       "claude-opus-4-8": { "InputPerMTok": 5.00, "OutputPerMTok": 25.00, "CacheWritePerMTok": 6.25, "CacheReadPerMTok": 0.50 }
