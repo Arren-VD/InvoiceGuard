@@ -12,7 +12,11 @@ public static class DeterministicChecks
     {
         ArgumentNullException.ThrowIfNull(invoice);
         ArgumentOutOfRangeException.ThrowIfNegative(tolerance);
-        return [.. RequiredFields(invoice), .. CurrencyConsistency(invoice), .. Arithmetic(invoice, tolerance)];
+        return
+        [
+            .. RequiredFields(invoice), .. CurrencyConsistency(invoice), .. ArithmeticCoverage(invoice),
+            .. Arithmetic(invoice, tolerance),
+        ];
     }
 
     /// <summary>
@@ -105,6 +109,42 @@ public static class DeterministicChecks
         if (invoice.Subtotal is { } net && invoice.TaxTotal is { } vat && invoice.Total is { } gross
             && SameCurrency(net, vat) && SameCurrency(net, gross))
             Compare(issues, "total", gross, net.Amount + vat.Amount, "subtotal + tax total", tolerance);
+
+        return issues;
+    }
+
+    /// <summary>
+    /// Makes sure the arithmetic can actually reconcile the total, so a wrong total can never be approved because a
+    /// check was skipped: at least one line item, a line total and a VAT rate (0 to 100 %) on every line, a subtotal
+    /// and a tax total (0 when no VAT is due). Each missing piece is an Error, as is a total of zero or less (a credit
+    /// note or an empty invoice is never auto-approved). <see cref="Arithmetic"/> then compares the amounts.
+    /// </summary>
+    public static IReadOnlyList<VerificationIssue> ArithmeticCoverage(Invoice invoice)
+    {
+        ArgumentNullException.ThrowIfNull(invoice);
+        var issues = new List<VerificationIssue>();
+        void Error(string field, string message) => issues.Add(new(field, message, IssueSeverity.Error));
+
+        var lines = invoice.LineItems;
+        if (lines.Count == 0)
+            Error("line_items", "The invoice has no line items, so its subtotal can't be checked.");
+
+        for (var i = 0; i < lines.Count; i++)
+        {
+            if (lines[i].LineTotal is null)
+                Error($"line_items[{i}].line_total", "The line total is missing, so the subtotal can't be checked.");
+            if (lines[i].TaxRatePercent is not { } rate)
+                Error($"line_items[{i}].tax_rate_percent", "The VAT rate is missing, so the tax total can't be checked.");
+            else if (rate is < 0m or > 100m)
+                Error($"line_items[{i}].tax_rate_percent", $"The VAT rate {rate}% is not between 0 and 100.");
+        }
+
+        if (invoice.Subtotal is null)
+            Error("subtotal", "The subtotal is missing, so the total can't be checked against the line items.");
+        if (invoice.TaxTotal is null)
+            Error("tax_total", "The tax total is missing, so the total can't be checked.");
+        if (invoice.Total is { Amount: <= 0m } total)
+            Error("total", $"The total {total} is not a positive amount.");
 
         return issues;
     }

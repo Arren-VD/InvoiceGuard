@@ -2,6 +2,7 @@ using InvoiceGuard.Core.AI;
 using InvoiceGuard.Core.Audit;
 using InvoiceGuard.Core.Cost;
 using InvoiceGuard.Core.Data;
+using InvoiceGuard.Core.Verification;
 
 namespace InvoiceGuard.Core;
 
@@ -91,7 +92,7 @@ public sealed class InvoicePipeline(
         var suspicious = new List<string>();
         progress?.Report(PipelineStage.Extracting);
         var extraction = await extractor.ExtractAsync(run, document, cancellationToken: cancellationToken);
-        suspicious.AddRange(extraction.SuspiciousText);
+        AddSuspicious(suspicious, extraction);
         if (extraction.Status != ExtractionStatus.Succeeded || extraction.Invoice is null)
             return (extraction, null, false, Distinct(suspicious));
 
@@ -104,7 +105,7 @@ public sealed class InvoicePipeline(
         // The one allowed re-extraction. Its result is verified once more; there is no second retry.
         progress?.Report(PipelineStage.ReExtracting);
         var second = await extractor.ExtractAsync(run, document, verification.BuildCorrectionHint(), cancellationToken);
-        suspicious.AddRange(second.SuspiciousText);
+        AddSuspicious(suspicious, second);
         if (second.Status != ExtractionStatus.Succeeded || second.Invoice is null)
             return (second, verification, true, Distinct(suspicious));
 
@@ -150,6 +151,17 @@ public sealed class InvoicePipeline(
             return PolicyEngine.Escalate(decision, ReasonCode.DecisionNotRecorded,
                 $"The decision could not be written to the audit log ({ex.GetType().Name}: {ex.Message}).");
         }
+    }
+
+    /// <summary>
+    /// Adds what the extractor reported plus what the plain-code scan finds in the extracted text. The scan catches
+    /// injected instructions that fooled the model into not reporting them.
+    /// </summary>
+    private static void AddSuspicious(List<string> suspicious, ExtractionResult extraction)
+    {
+        suspicious.AddRange(extraction.SuspiciousText);
+        if (extraction.Invoice is not null)
+            suspicious.AddRange(InjectionScanner.Scan(extraction.Invoice));
     }
 
     private static IReadOnlyList<string> Distinct(List<string> texts) => [.. texts.Distinct(StringComparer.Ordinal)];

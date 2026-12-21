@@ -94,8 +94,11 @@ on messy real-world scans.
 ## Guardrails
 
 - **The model never approves.** It can only flag issues, and plain code makes the decision.
-- **Invoice text is untrusted data.** Prompt-injection attempts are flagged as suspicious text, and the invoice is
-  escalated.
+- **Invoice text is untrusted data.** Both agents are told to report instruction-like text and never follow it. A
+  plain-code scan of the extracted text catches injections that fool the model too. Either one escalates the invoice.
+- **Code checks the math.** Every line total, the subtotal, the VAT against each line's rate and the total are
+  recomputed in code. If a piece the math needs is missing, or the total isn't positive, the invoice is escalated, so a
+  total that code can't reconcile is never approved.
 - **Fail closed.** API errors, timeouts, cost-cap hits and unreadable documents all escalate the invoice.
 - **Uploads are checked by content.** File types are checked by magic bytes, and sizes are capped. The web UI only
   listens on localhost.
