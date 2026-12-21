@@ -9,6 +9,8 @@ public enum VerificationStatus
     Completed,
     /// <summary>The invoice reached its cost cap before or during the model pass. Escalate it; don't retry.</summary>
     CostCapReached,
+    /// <summary>A daily limit on model calls or spend is reached, or today's usage is unreadable. Escalate.</summary>
+    DailyLimitReached,
     /// <summary>The model pass refused, was cut off, failed, or returned JSON that didn't parse. Escalate.</summary>
     Failed,
 }

@@ -47,7 +47,13 @@ public static class InvoiceGuardServiceCollectionExtensions
         services.AddSingleton(_ => new SqliteAuditLog(connectionString));
         services.AddSingleton<IAuditLog>(provider => provider.GetRequiredService<SqliteAuditLog>());
         services.AddSingleton<IAuditQueries>(provider => provider.GetRequiredService<SqliteAuditLog>());
-        services.AddSingleton<GuardedModelCaller>();
+        services.AddSingleton(provider =>
+        {
+            var options = provider.GetRequiredService<InvoiceGuardOptions>();
+            return new GuardedModelCaller(provider.GetRequiredService<IModelClient>(),
+                provider.GetRequiredService<IAuditLog>(), options, provider.GetRequiredService<TimeProvider>(),
+                ModelClientFactory.CreateFallback(options));
+        });
         services.AddSingleton<InvoiceExtractor>();
         services.AddSingleton<InvoiceVerifier>();
         services.AddSingleton<InvoicePipeline>();

@@ -11,6 +11,8 @@ public static class TestOptions
         Provider = "anthropic",
         Model = Model,
         MaxCostPerInvoiceUsd = cap,
+        MaxDailyCostUsd = 1000m,
+        MaxDailyModelCalls = 1000,
         RequestTimeoutSeconds = 60,
         MaxSecondsPerInvoice = 300,
         Extractor = new ModelCallSettings { MaxTokens = 4096, Effort = "medium" },

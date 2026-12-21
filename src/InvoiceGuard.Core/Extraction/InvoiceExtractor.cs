@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using InvoiceGuard.Core.AI;
 using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Cost;
@@ -9,7 +10,8 @@ namespace InvoiceGuard.Core.Extraction;
 
 /// <summary>
 /// Agent 1: sends the invoice PDF or image to the model and gets back JSON that matches <see cref="Invoice"/>,
-/// using structured outputs. One call per extraction; the pipeline may call it once more with
+/// using structured outputs. One call per extraction, plus one more if the answer doesn't fit the schema
+/// (<see cref="GuardedModelCaller.CallStructuredAsync{T}"/>); the pipeline may call it once more with
 /// <c>correctionHint</c> when the verifier finds a mismatch.
 /// </summary>
 public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOptions options)
@@ -102,22 +104,18 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
             MaxTokens: options.Extractor.MaxTokens,
             Effort: options.Extractor.Effort);
 
-        var call = await caller.CallAsync(run, AgentName, request, cancellationToken);
+        var answer = await caller.CallStructuredAsync(run, AgentName, request, Parse, cancellationToken);
+        var call = answer.Call;
 
         if (call.Status == CallStatus.SkippedCostCap)
             return ExtractionResult.Fail(ExtractionStatus.CostCapReached, call.Error!);
+        if (call.Status == CallStatus.SkippedDailyLimit)
+            return ExtractionResult.Fail(ExtractionStatus.DailyLimitReached, call.Error!);
         if (call.Status is not (CallStatus.Completed or CallStatus.AuditFailed or CallStatus.CostUnknown))
             return ExtractionResult.Fail(ExtractionStatus.Failed, call.Error!);
 
-        ExtractionResult parsed;
-        try
-        {
-            parsed = Parse(call.Response!.Text);
-        }
-        catch (Exception ex) when (ex is JsonException or FormatException)
-        {
-            parsed = ExtractionResult.Fail(ExtractionStatus.Failed, $"The model's JSON did not match the invoice schema: {ex.Message}");
-        }
+        var parsed = answer.Value ?? ExtractionResult.Fail(ExtractionStatus.Failed,
+            $"The model's JSON did not match the invoice schema: {answer.InvalidOutput}");
 
         // The answer was paid for, so keep what was extracted, but fail closed: a call that isn't in the
         // audit log, or whose cost is unknown, must not lead to an approval.
@@ -159,13 +157,23 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
             """;
     }
 
+    /// <summary>
+    /// Parses the answer strictly: every schema field must be present (null where allowed), with the right JSON type,
+    /// and no other fields. Throws <see cref="JsonException"/> or <see cref="FormatException"/> otherwise.
+    /// </summary>
     internal static ExtractionResult Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new JsonException("The model returned no text.");
 
-        var dto = JsonSerializer.Deserialize<InvoiceDto>(json, PromptText.JsonOptions)
+        var dto = JsonSerializer.Deserialize<InvoiceDto>(json, PromptText.StrictJsonOptions)
                   ?? throw new JsonException("The model returned JSON null.");
+        if (dto.LineItems is null)
+            throw new JsonException("line_items must be an array, not null.");
+        if (dto.SuspiciousText is null)
+            throw new JsonException("suspicious_text must be an array, not null.");
+        if (dto.LineItems.Any(l => l is null))
+            throw new JsonException("Each line item must be an object, not null.");
 
         var invoice = new Invoice(
             InvoiceNumber: dto.InvoiceNumber,
@@ -175,13 +183,13 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
             VendorVatId: dto.VendorVatId,
             PoNumber: dto.PoNumber,
             Currency: NormalizeCurrency(dto.Currency),
-            LineItems: (dto.LineItems ?? []).Select(l => new LineItem(
+            LineItems: dto.LineItems.Select(l => new LineItem(
                 l.Description, l.Quantity, ToMoney(l.UnitPrice), l.TaxRatePercent, ToMoney(l.LineTotal))).ToList(),
             Subtotal: ToMoney(dto.Subtotal),
             TaxTotal: ToMoney(dto.TaxTotal),
             Total: ToMoney(dto.Total));
 
-        var suspicious = (dto.SuspiciousText ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+        var suspicious = dto.SuspiciousText.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
         return new ExtractionResult(ExtractionStatus.Succeeded, invoice, suspicious, null);
     }
 
@@ -211,27 +219,31 @@ public sealed class InvoiceExtractor(GuardedModelCaller caller, InvoiceGuardOpti
         return trimmed;
     }
 
+    // The DTOs mirror OutputSchema. [JsonRequired] means "present" (null is still allowed where the type is nullable);
+    // a missing field, an unknown field (StrictJsonOptions) or a wrong JSON type makes the answer invalid.
     private sealed record InvoiceDto(
-        string? InvoiceNumber,
-        string? InvoiceDate,
-        string? DueDate,
-        string? VendorName,
-        string? VendorVatId,
-        string? PoNumber,
-        string? Currency,
-        List<LineItemDto>? LineItems,
-        MoneyDto? Subtotal,
-        MoneyDto? TaxTotal,
-        MoneyDto? Total,
-        List<string>? SuspiciousText);
+        [property: JsonRequired] string? InvoiceNumber,
+        [property: JsonRequired] string? InvoiceDate,
+        [property: JsonRequired] string? DueDate,
+        [property: JsonRequired] string? VendorName,
+        [property: JsonRequired] string? VendorVatId,
+        [property: JsonRequired] string? PoNumber,
+        [property: JsonRequired] string? Currency,
+        [property: JsonRequired] List<LineItemDto>? LineItems,
+        [property: JsonRequired] MoneyDto? Subtotal,
+        [property: JsonRequired] MoneyDto? TaxTotal,
+        [property: JsonRequired] MoneyDto? Total,
+        [property: JsonRequired] List<string>? SuspiciousText);
 
     private sealed record LineItemDto(
-        string? Description,
-        decimal? Quantity,
-        MoneyDto? UnitPrice,
-        decimal? TaxRatePercent,
-        MoneyDto? LineTotal);
+        [property: JsonRequired] string? Description,
+        [property: JsonRequired] decimal? Quantity,
+        [property: JsonRequired] MoneyDto? UnitPrice,
+        [property: JsonRequired] decimal? TaxRatePercent,
+        [property: JsonRequired] MoneyDto? LineTotal);
 
-    // Amount is nullable so a missing amount fails the extraction instead of silently becoming 0.
-    private sealed record MoneyDto(decimal? Amount, string? Currency);
+    // Amount is nullable so an amount of null fails the extraction instead of silently becoming 0.
+    private sealed record MoneyDto(
+        [property: JsonRequired] decimal? Amount,
+        [property: JsonRequired] string? Currency);
 }

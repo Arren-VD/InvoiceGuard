@@ -7,6 +7,8 @@ public enum ReasonCode
 {
     ExtractionFailed,
     CostCapReached,
+    /// <summary>A daily limit on model calls or spend (config <c>MaxDailyModelCalls</c>, <c>MaxDailyCostUsd</c>) is reached.</summary>
+    DailyLimitReached,
     VerificationIncomplete,
     /// <summary>A plain-code check found a problem in the document itself (missing field, sums that don't add up).</summary>
     DocumentProblem,

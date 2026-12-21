@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace InvoiceGuard.Core.AI;
 
@@ -9,6 +10,16 @@ internal static class PromptText
     public static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower,
+    };
+
+    /// <summary>
+    /// For reading model answers: <see cref="JsonOptions"/>, plus an unknown property is an error instead of being
+    /// skipped. Together with <c>[JsonRequired]</c> on the answer DTOs and the default strict number handling (no
+    /// numbers in strings), an answer must match its schema's fields and types exactly.
+    /// </summary>
+    public static readonly JsonSerializerOptions StrictJsonOptions = new(JsonOptions)
+    {
+        UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow,
     };
 
     /// <summary>

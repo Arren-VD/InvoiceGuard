@@ -410,4 +410,22 @@ public class PolicyEngineTests
     [Fact]
     public void Escalate_NullDecision_Throws() =>
         Assert.Throws<ArgumentNullException>(() => PolicyEngine.Escalate(null!, ReasonCode.ProcessingError, "x"));
+
+    [Fact]
+    public void Decide_ExtractionDailyLimitReached_UsesDailyLimitReason()
+    {
+        var input = GoodInput() with { Extraction = ExtractionResult.Fail(ExtractionStatus.DailyLimitReached, "limit") };
+        var d = PolicyEngine.Decide(input);
+        AssertSingleReason(d, ReasonCode.DailyLimitReached);
+        Assert.Contains("limit", d.Reasons[0].Message);
+    }
+
+    [Fact]
+    public void Decide_VerificationDailyLimitReached_IsDailyLimitReached()
+    {
+        var v = new VerificationOutcome(VerificationStatus.DailyLimitReached,
+            WithIssues(new VerificationIssue("verification", "limit", IssueSeverity.Error, IssueSource.Model)).Result,
+            [], [], "limit");
+        AssertSingleReason(PolicyEngine.Decide(GoodInput() with { Verification = v }), ReasonCode.DailyLimitReached);
+    }
 }

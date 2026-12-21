@@ -207,12 +207,12 @@ public class InvoiceVerifierTests
     }
 
     [Fact]
-    public async Task VerifyAsync_NullExplanation_BecomesEmptyString()
+    public async Task VerifyAsync_NullExplanation_FailsAsSchemaMismatch()
     {
         var o = await Verify(Findings(
             """[{"field":"po_number","extracted_value":null,"document_value":"PO-9","explanation":null}]"""));
-        Assert.Equal(VerificationStatus.Completed, o.Status);
-        Assert.Equal("", Assert.Single(o.Mismatches).Explanation);
+        AssertFailedClosed(o, VerificationStatus.Failed);
+        Assert.Contains("did not match the verifier schema", o.Error);
     }
 
     [Fact]
@@ -368,11 +368,10 @@ public class InvoiceVerifierTests
     }
 
     [Fact]
-    public async Task VerifyAsync_MissingSuspiciousTextArray_IsStillCompleted()
+    public async Task VerifyAsync_MissingSuspiciousTextArray_FailsAsSchemaMismatch()
     {
         var o = await Verify("""{"mismatches":[]}""");
-        Assert.Equal(VerificationStatus.Completed, o.Status);
-        Assert.Empty(o.SuspiciousText);
+        AssertFailedClosed(o, VerificationStatus.Failed);
     }
 
     [Fact]
@@ -431,5 +430,89 @@ public class InvoiceVerifierTests
         var (v, run) = Setup(FakeModelClient.ReturningText(NoFindings), cap: 0.001m);
         var o = await v.VerifyAsync(run, Doc, GoodInvoice());
         AssertFailedClosed(o, VerificationStatus.CostCapReached);
+    }
+
+    public static TheoryData<string, string> InvalidFindings => new()
+    {
+        { "mismatches absent", """{"suspicious_text":[]}""" },
+        { "mismatches null", """{"mismatches":null,"suspicious_text":[]}""" },
+        { "suspicious_text null", """{"mismatches":[],"suspicious_text":null}""" },
+        { "unknown top-level field", """{"mismatches":[],"suspicious_text":[],"approved":true}""" },
+        { "mismatch null", """{"mismatches":[null],"suspicious_text":[]}""" },
+        { "mismatch field absent", """{"mismatches":[{"extracted_value":"1","document_value":"2","explanation":"x"}],"suspicious_text":[]}""" },
+        { "mismatch explanation absent", """{"mismatches":[{"field":"total","extracted_value":"1","document_value":"2"}],"suspicious_text":[]}""" },
+        { "mismatch extracted_value absent", """{"mismatches":[{"field":"total","document_value":"2","explanation":"x"}],"suspicious_text":[]}""" },
+        { "mismatch value is a number", """{"mismatches":[{"field":"total","extracted_value":1,"document_value":"2","explanation":"x"}],"suspicious_text":[]}""" },
+        { "mismatch unknown field", """{"mismatches":[{"field":"total","extracted_value":"1","document_value":"2","explanation":"x","fix":"y"}],"suspicious_text":[]}""" },
+        { "mismatch blank field", """{"mismatches":[{"field":"  ","extracted_value":"1","document_value":"2","explanation":"x"}],"suspicious_text":[]}""" },
+        { "suspicious_text item is a number", """{"mismatches":[],"suspicious_text":[5]}""" },
+        { "empty text", "" },
+        { "JSON null", "null" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidFindings))]
+    public async Task VerifyAsync_AnswerBreaksSchema_FailsClosedAsSchemaMismatch(string _, string json)
+    {
+        var o = await Verify(json);
+
+        AssertFailedClosed(o, VerificationStatus.Failed);
+        Assert.Contains("did not match the verifier schema", o.Error);
+        Assert.Empty(o.Mismatches);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_ValueFieldsExplicitlyNull_StillCompletes()
+    {
+        var o = await Verify(Findings(
+            """[{"field":"po_number","extracted_value":null,"document_value":null,"explanation":"x"}]"""));
+
+        Assert.Equal(VerificationStatus.Completed, o.Status);
+        var m = Assert.Single(o.Mismatches);
+        Assert.Null(m.ExtractedValue);
+        Assert.Null(m.DocumentValue);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_InvalidThenValidAnswer_RetriesOnceAndCompletes()
+    {
+        var i = 0;
+        var client = new FakeModelClient(_ => new ModelResponse("test-model", i++ == 0 ? "{}" : NoFindings,
+            "end_turn", new TokenUsage(1000, 500, 0, 0), 42));
+        var (v, run) = Setup(client);
+
+        var o = await v.VerifyAsync(run, Doc, GoodInvoice());
+
+        Assert.Equal(VerificationStatus.Completed, o.Status);
+        Assert.Equal(2, client.Requests.Count);
+        Assert.Contains("<validation_error>", client.Requests[1].UserText);
+        Assert.Equal(["verifier", "verifier-retry"], _audit.Entries.Select(e => e.Agent));
+    }
+
+    [Fact]
+    public async Task VerifyAsync_InvalidTwice_FailsClosedAfterExactlyTwoCalls()
+    {
+        var client = FakeModelClient.ReturningText("{}");
+        var (v, run) = Setup(client);
+
+        var o = await v.VerifyAsync(run, Doc, GoodInvoice());
+
+        AssertFailedClosed(o, VerificationStatus.Failed);
+        Assert.Equal(2, client.Requests.Count);
+    }
+
+    [Fact]
+    public async Task VerifyAsync_DailyLimitReached_NoRequestAndFailsClosedKeepingDeterministicIssues()
+    {
+        _options.MaxDailyModelCalls = 0;
+        var client = FakeModelClient.ReturningText(NoFindings);
+        var (v, run) = Setup(client);
+
+        var o = await v.VerifyAsync(run, Doc, GoodInvoice() with { InvoiceNumber = null });
+
+        AssertFailedClosed(o, VerificationStatus.DailyLimitReached);
+        Assert.Empty(client.Requests);
+        Assert.Empty(_audit.Entries);
+        Assert.Contains(o.Result.Issues, i => i.Field == "invoice_number");
     }
 }

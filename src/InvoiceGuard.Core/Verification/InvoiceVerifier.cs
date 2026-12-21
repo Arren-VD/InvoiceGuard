@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using InvoiceGuard.Core.AI;
 using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Cost;
@@ -86,22 +87,18 @@ public sealed class InvoiceVerifier(GuardedModelCaller caller, InvoiceGuardOptio
             MaxTokens: options.Verifier.MaxTokens,
             Effort: options.Verifier.Effort);
 
-        var call = await caller.CallAsync(run, AgentName, request, cancellationToken);
+        var answer = await caller.CallStructuredAsync(run, AgentName, request, Parse, cancellationToken);
+        var call = answer.Call;
 
         if (call.Status == CallStatus.SkippedCostCap)
             return Fail(VerificationStatus.CostCapReached, checks, call.Error!);
+        if (call.Status == CallStatus.SkippedDailyLimit)
+            return Fail(VerificationStatus.DailyLimitReached, checks, call.Error!);
         if (call.Status is not (CallStatus.Completed or CallStatus.AuditFailed or CallStatus.CostUnknown))
             return Fail(VerificationStatus.Failed, checks, call.Error!);
-
-        ModelFindings findings;
-        try
-        {
-            findings = Parse(call.Response!.Text);
-        }
-        catch (JsonException ex)
-        {
-            return Fail(VerificationStatus.Failed, checks, $"The model's JSON did not match the verifier schema: {ex.Message}");
-        }
+        if (answer.Value is not { } findings)
+            return Fail(VerificationStatus.Failed, checks,
+                $"The model's JSON did not match the verifier schema: {answer.InvalidOutput}");
 
         // The answer was paid for, so keep what it found, but a call that isn't on record or whose cost is
         // unknown must not count as a completed verification.
@@ -155,28 +152,43 @@ public sealed class InvoiceVerifier(GuardedModelCaller caller, InvoiceGuardOptio
 
     internal sealed record ModelFindings(IReadOnlyList<ExtractionMismatch> Mismatches, IReadOnlyList<string> SuspiciousText);
 
+    /// <summary>
+    /// Parses the answer strictly: every schema field must be present, with the right JSON type, and no other fields.
+    /// <c>field</c> and <c>explanation</c> are strings, never null. Throws <see cref="JsonException"/> otherwise.
+    /// </summary>
     internal static ModelFindings Parse(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
             throw new JsonException("The model returned no text.");
 
-        var dto = JsonSerializer.Deserialize<FindingsDto>(json, PromptText.JsonOptions)
+        var dto = JsonSerializer.Deserialize<FindingsDto>(json, PromptText.StrictJsonOptions)
                   ?? throw new JsonException("The model returned JSON null.");
         if (dto.Mismatches is null)
-            throw new JsonException("The model's JSON has no mismatches array.");
+            throw new JsonException("mismatches must be an array, not null.");
+        if (dto.SuspiciousText is null)
+            throw new JsonException("suspicious_text must be an array, not null.");
 
         var mismatches = dto.Mismatches.Select(m =>
         {
             if (m is null || string.IsNullOrWhiteSpace(m.Field))
                 throw new JsonException("A mismatch has no field.");
-            return new ExtractionMismatch(m.Field.Trim(), m.ExtractedValue, m.DocumentValue, m.Explanation ?? "");
+            if (m.Explanation is null)
+                throw new JsonException($"The mismatch for {m.Field.Trim()} has no explanation.");
+            return new ExtractionMismatch(m.Field.Trim(), m.ExtractedValue, m.DocumentValue, m.Explanation);
         }).ToList();
 
-        var suspicious = (dto.SuspiciousText ?? []).Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
+        var suspicious = dto.SuspiciousText.Where(s => !string.IsNullOrWhiteSpace(s)).ToList();
         return new ModelFindings(mismatches, suspicious);
     }
 
-    private sealed record FindingsDto(List<MismatchDto>? Mismatches, List<string>? SuspiciousText);
+    // [JsonRequired] means "present"; StrictJsonOptions rejects unknown fields (see InvoiceExtractor's DTOs).
+    private sealed record FindingsDto(
+        [property: JsonRequired] List<MismatchDto>? Mismatches,
+        [property: JsonRequired] List<string>? SuspiciousText);
 
-    private sealed record MismatchDto(string? Field, string? ExtractedValue, string? DocumentValue, string? Explanation);
+    private sealed record MismatchDto(
+        [property: JsonRequired] string? Field,
+        [property: JsonRequired] string? ExtractedValue,
+        [property: JsonRequired] string? DocumentValue,
+        [property: JsonRequired] string? Explanation);
 }
