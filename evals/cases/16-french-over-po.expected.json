@@ -1,0 +1,69 @@
+{
+  "file": "16-french-over-po.pdf",
+  "decision": "Escalated",
+  "reasonCodes": [
+    "OverPoTotal"
+  ],
+  "invoice": {
+    "invoiceNumber": "AL-2026-118",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Atelier Lumière SARL",
+    "vendorVatId": "XX 5555 666 777",
+    "poNumber": "PO-60006",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Luminaire suspendu Halo, laiton",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 245,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 20,
+        "lineTotal": {
+          "amount": 980,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Lampadaire design, finition noire",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 389.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 20,
+        "lineTotal": {
+          "amount": 779.8,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Installation et réglage sur site",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 350,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 20,
+        "lineTotal": {
+          "amount": 350,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 2109.8,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 421.96,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 2531.76,
+      "currency": "EUR"
+    }
+  }
+}

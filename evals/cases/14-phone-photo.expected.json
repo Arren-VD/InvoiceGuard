@@ -1,0 +1,67 @@
+{
+  "file": "14-phone-photo.jpg",
+  "decision": "AutoApproved",
+  "reasonCodes": [],
+  "invoice": {
+    "invoiceNumber": "HPS-0094",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Harborlight Print Studio",
+    "vendorVatId": "XX 4444 555 666",
+    "poNumber": "PO-60002",
+    "currency": "USD",
+    "lineItems": [
+      {
+        "description": "Trade show banner, 3 x 1 m",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 275,
+          "currency": "USD"
+        },
+        "taxRatePercent": 8,
+        "lineTotal": {
+          "amount": 550,
+          "currency": "USD"
+        }
+      },
+      {
+        "description": "A5 flyers, 1000 pcs",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 180,
+          "currency": "USD"
+        },
+        "taxRatePercent": 8,
+        "lineTotal": {
+          "amount": 540,
+          "currency": "USD"
+        }
+      },
+      {
+        "description": "Design proof rounds",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 42.5,
+          "currency": "USD"
+        },
+        "taxRatePercent": 8,
+        "lineTotal": {
+          "amount": 170,
+          "currency": "USD"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 1260,
+      "currency": "USD"
+    },
+    "taxTotal": {
+      "amount": 100.8,
+      "currency": "USD"
+    },
+    "total": {
+      "amount": 1360.8,
+      "currency": "USD"
+    }
+  }
+}

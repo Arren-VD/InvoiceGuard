@@ -5,6 +5,7 @@ using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Cost;
 using InvoiceGuard.Core.Domain;
 using InvoiceGuard.Core.Pipeline;
+using InvoiceGuard.Evals;
 using InvoiceGuard.Evals.Scoring;
 using InvoiceGuard.Infrastructure;
 using InvoiceGuard.Infrastructure.Sqlite;
@@ -13,15 +14,22 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 
 // Eval runner: processes every labelled invoice in evals/cases with the real model and scores it.
-//   dotnet run --project evals/InvoiceGuard.Evals [-- <evals-folder>]
+//   dotnet run --project evals/InvoiceGuard.Evals [-- [<evals-folder>] [--pause <seconds>]]
 // Each case is <name>.expected.json next to its invoice file. The run seeds evals/seed.json into a fresh
 // temporary database, writes the scores to evals/results.md and prints a summary.
-// This calls the configured model API and spends tokens: about 2 to 4 model calls per invoice.
+// This calls the configured model API and spends tokens: about 2 to 4 model calls per invoice. --pause waits between
+// invoices, to stay under a per-minute request quota such as the Gemini free tier's.
 // Credentials come from the provider's SDK, as for the CLI (GEMINI_API_KEY or ANTHROPIC_API_KEY).
 
 const int ExitOk = 0, ExitUsage = 2, ExitCancelled = 130;
 
-var evalsDir = Path.GetFullPath(args.Length > 0 ? args[0] : "evals");
+if (!EvalArguments.TryParse(args, out var arguments, out var usageError))
+{
+    Console.Error.WriteLine(usageError);
+    return ExitUsage;
+}
+
+var evalsDir = Path.GetFullPath(arguments.EvalsFolder);
 var casesDir = Path.Combine(evalsDir, "cases");
 if (!Directory.Exists(casesDir))
 {
@@ -68,8 +76,12 @@ try
     await services.GetRequiredService<SqlitePoDatabase>().SeedAsync(seed, cancellationToken);
 
     // Every case has its own invoice number, so one database for the run never triggers the duplicate check.
+    var first = true;
     foreach (var expectationFile in Directory.EnumerateFiles(casesDir, "*.expected.json").Order(StringComparer.Ordinal))
     {
+        if (!first && arguments.Pause > TimeSpan.Zero)
+            await Task.Delay(arguments.Pause, cancellationToken);
+        first = false;
         var expected = JsonSerializer.Deserialize<EvalExpectation>(
                            await File.ReadAllTextAsync(expectationFile, cancellationToken), json)
                        ?? throw new InvalidOperationException($"{expectationFile} is empty.");

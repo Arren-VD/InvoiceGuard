@@ -1,0 +1,340 @@
+{
+  "file": "19-multi-page.pdf",
+  "decision": "AutoApproved",
+  "reasonCodes": [],
+  "invoice": {
+    "invoiceNumber": "MB-2026-1112",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Moonbeam Office Supply Co.",
+    "vendorVatId": "XX 0123 456 789",
+    "poNumber": "PO-60001",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "A4 copy paper, 5 reams",
+        "quantity": 8,
+        "unitPrice": {
+          "amount": 21.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 175.2,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Whiteboard markers, box of 12",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 8.4,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 50.4,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Sticky notes 76 x 76 mm, 12 pads",
+        "quantity": 10,
+        "unitPrice": {
+          "amount": 6.75,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 67.5,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Ballpoint pens, blue, box of 50",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 12.8,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 51.2,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Stapler, heavy duty",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 24.6,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 73.8,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Staples 24/6, box of 5000",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 3.2,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 19.2,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Ring binder A4, 50 mm",
+        "quantity": 20,
+        "unitPrice": {
+          "amount": 2.95,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 59,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Document wallets, pack of 10",
+        "quantity": 12,
+        "unitPrice": {
+          "amount": 4.1,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 49.2,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Desk organiser, mesh",
+        "quantity": 8,
+        "unitPrice": {
+          "amount": 11.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 92,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Monitor riser, bamboo",
+        "quantity": 5,
+        "unitPrice": {
+          "amount": 29.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 149.5,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Laptop stand, aluminium",
+        "quantity": 5,
+        "unitPrice": {
+          "amount": 39,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 195,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Wireless mouse",
+        "quantity": 10,
+        "unitPrice": {
+          "amount": 18.4,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 184,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Keyboard, USB, US layout",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 22,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 132,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "HDMI cable, 2 m",
+        "quantity": 12,
+        "unitPrice": {
+          "amount": 7.9,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 94.8,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "USB-C charger, 65 W",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 34.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 207,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Extension lead, 6 sockets",
+        "quantity": 8,
+        "unitPrice": {
+          "amount": 15.6,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 124.8,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Desk lamp, LED",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 42,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 168,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Paper shredder, cross-cut",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 189,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 189,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Archive boxes, pack of 10",
+        "quantity": 6,
+        "unitPrice": {
+          "amount": 19.8,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 118.8,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Envelopes C4, box of 250",
+        "quantity": 3,
+        "unitPrice": {
+          "amount": 27.4,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 82.2,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Label printer tape, 12 mm",
+        "quantity": 10,
+        "unitPrice": {
+          "amount": 9.95,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 99.5,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Coffee mugs, set of 6",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 16.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 66,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "First-aid kit, office",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 38,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 76,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Delivery",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 25,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 25,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 2549.1,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 535.31,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 3084.41,
+      "currency": "EUR"
+    }
+  }
+}

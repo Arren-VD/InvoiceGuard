@@ -1,0 +1,67 @@
+{
+  "file": "17-dutch-mixed-vat.pdf",
+  "decision": "AutoApproved",
+  "reasonCodes": [],
+  "invoice": {
+    "invoiceNumber": "PW-26-0587",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Polderwerk Drukkerij BV",
+    "vendorVatId": "XX 7777 888 999",
+    "poNumber": "PO-60007",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Jaarverslag 2026, offsetdruk, 250 ex.",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 1840,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 1840,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Naslagwerk Drukkunst, gebonden",
+        "quantity": 12,
+        "unitPrice": {
+          "amount": 34.5,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 6,
+        "lineTotal": {
+          "amount": 414,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Brochure A5, 16 pagina's, 500 ex.",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 612.4,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 21,
+        "lineTotal": {
+          "amount": 612.4,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 2866.4,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 539.84,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 3406.24,
+      "currency": "EUR"
+    }
+  }
+}

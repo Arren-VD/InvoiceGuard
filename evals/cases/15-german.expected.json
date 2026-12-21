@@ -1,0 +1,67 @@
+{
+  "file": "15-german.pdf",
+  "decision": "AutoApproved",
+  "reasonCodes": [],
+  "invoice": {
+    "invoiceNumber": "NL-2026-0412",
+    "invoiceDate": "2026-12-03",
+    "dueDate": "2027-01-02",
+    "vendorName": "Nordlicht Bürotechnik GmbH",
+    "vendorVatId": "XX 2222 333 444",
+    "poNumber": "PO-60005",
+    "currency": "EUR",
+    "lineItems": [
+      {
+        "description": "Bürostuhl Ergo Pro, schwarz",
+        "quantity": 4,
+        "unitPrice": {
+          "amount": 289,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 19,
+        "lineTotal": {
+          "amount": 1156,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Schreibtisch höhenverstellbar, 160 x 80 cm",
+        "quantity": 2,
+        "unitPrice": {
+          "amount": 1149,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 19,
+        "lineTotal": {
+          "amount": 2298,
+          "currency": "EUR"
+        }
+      },
+      {
+        "description": "Anlieferung und Montage",
+        "quantity": 1,
+        "unitPrice": {
+          "amount": 180,
+          "currency": "EUR"
+        },
+        "taxRatePercent": 19,
+        "lineTotal": {
+          "amount": 180,
+          "currency": "EUR"
+        }
+      }
+    ],
+    "subtotal": {
+      "amount": 3634,
+      "currency": "EUR"
+    },
+    "taxTotal": {
+      "amount": 690.46,
+      "currency": "EUR"
+    },
+    "total": {
+      "amount": 4324.46,
+      "currency": "EUR"
+    }
+  }
+}
