@@ -6,7 +6,7 @@ Project state and open questions live in `HANDOFF.md`. Read it before starting, 
 
 ## Stack
 - C# on .NET 8, one solution (`InvoiceGuard.sln`).
-- The product's model calls go through `IModelClient`, picked by config `Provider`: Gemini via `Google.GenAI` (`GEMINI_API_KEY`, the current default, free tier for the PoC) or Claude via the Anthropic C# SDK (`ANTHROPIC_API_KEY` or `ant auth login`). Never hard-code or log a key. Free-tier Gemini data may be used by Google, so only synthetic invoices.
+- The product's model calls go through `IModelClient`, picked by config `Provider`: Gemini via `Google.GenAI` (`GEMINI_API_KEY`, the current default, free tier for the PoC) or Claude via the Anthropic C# SDK (`ANTHROPIC_API_KEY` or `ant auth login`). An optional `Fallback` model takes over when the main one is out of quota, rate-limited or overloaded. Never hard-code or log a key. Free-tier Gemini data may be used by Google, so only synthetic invoices.
 - `ModelContextProtocol` (official C# MCP SDK) for the MCP server.
 - `Microsoft.Data.Sqlite` for the mock PO database and the audit log.
 - xUnit for tests.
@@ -43,8 +43,9 @@ Planned, not built yet: `src/InvoiceGuard.McpServer/`, a thin stdio wrapper with
 - Every model call sets `max_tokens` and an `effort` level, and the model id comes from config, not from string literals in code.
 - The pipeline is fixed, not an open-ended agent loop: extract, verify, at most one re-extraction if the verifier finds a mismatch, then decide.
 - Log model, input/output/cache tokens, latency (ms) and the estimated cost to the SQLite audit table on every model call.
-- If one invoice goes over its cost cap (config `MaxCostPerInvoiceUsd`), stop and escalate it instead of retrying.
-- Don't write your own retry loop; the SDK already retries transient errors.
+- If one invoice goes over its cost cap (config `MaxCostPerInvoiceUsd`), stop and escalate it instead of retrying. The same goes for the daily limits (`MaxDailyCostUsd`, `MaxDailyModelCalls`), checked before every call.
+- Don't write your own retry loop; the SDK already retries transient errors. The one exception is `GuardedModelCaller.CallStructuredAsync`: an answer that doesn't fit the schema's fields and types is rejected and asked for exactly once more.
+- The plain-code `InjectionScanner` covers English, German, French and Dutch. Add a language's patterns there before accepting invoices in it.
 
 ## Rules for code and tests
 - The MCP server (when it exists) writes logs to `stderr` only. Nothing but protocol messages goes to `stdout`.

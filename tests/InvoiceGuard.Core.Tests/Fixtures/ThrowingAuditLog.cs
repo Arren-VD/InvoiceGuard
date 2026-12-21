@@ -21,4 +21,7 @@ public sealed class ThrowingAuditLog(Exception exception) : IAuditLog
 
     public Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default) =>
         Task.FromResult(false);
+
+    public Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default) =>
+        Task.FromResult(new ModelUsage(0, 0m));
 }

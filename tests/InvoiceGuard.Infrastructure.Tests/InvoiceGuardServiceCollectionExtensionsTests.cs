@@ -38,6 +38,8 @@ public class InvoiceGuardServiceCollectionExtensionsTests : IDisposable
             ["InvoiceGuard:Provider"] = o.Provider,
             ["InvoiceGuard:Model"] = o.Model,
             ["InvoiceGuard:MaxCostPerInvoiceUsd"] = "1",
+            ["InvoiceGuard:MaxDailyCostUsd"] = "1000",
+            ["InvoiceGuard:MaxDailyModelCalls"] = "1000",
             ["InvoiceGuard:RequestTimeoutSeconds"] = "60",
             ["InvoiceGuard:MaxSecondsPerInvoice"] = "300",
             ["InvoiceGuard:Extractor:MaxTokens"] = "4096",
@@ -220,4 +222,51 @@ public class InvoiceGuardServiceCollectionExtensionsTests : IDisposable
     }
 
     private sealed class FakeTime : TimeProvider;
+
+    [Fact]
+    public void Resolve_FallbackConfigured_BuildsGuardedModelCaller()
+    {
+        var settings = ValidSettings();
+        settings["InvoiceGuard:Fallback:Provider"] = "anthropic";
+        settings["InvoiceGuard:Fallback:Model"] = "big-model";
+        settings["InvoiceGuard:Pricing:big-model:InputPerMTok"] = "0";
+        settings["InvoiceGuard:Pricing:big-model:OutputPerMTok"] = "0";
+        settings["InvoiceGuard:Pricing:big-model:CacheWritePerMTok"] = "0";
+        settings["InvoiceGuard:Pricing:big-model:CacheReadPerMTok"] = "0";
+        using var provider = Build(new ServiceCollection().AddInvoiceGuard(Config(settings)));
+
+        Assert.NotNull(provider.GetRequiredService<GuardedModelCaller>());
+        Assert.Equal("big-model", provider.GetRequiredService<InvoiceGuardOptions>().Fallback!.Model);
+    }
+
+    [Fact]
+    public void Resolve_FallbackModelWithoutPricing_ThrowsInvalidOperation()
+    {
+        var settings = ValidSettings();
+        settings["InvoiceGuard:Fallback:Provider"] = "gemini";
+        settings["InvoiceGuard:Fallback:Model"] = "unpriced";
+        using var provider = Build(new ServiceCollection().AddInvoiceGuard(Config(settings)));
+
+        Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<InvoiceGuardOptions>());
+    }
+
+    [Fact]
+    public void Resolve_DailyLimits_AreBound()
+    {
+        using var provider = Build(new ServiceCollection().AddInvoiceGuard(Config(ValidSettings())));
+        var options = provider.GetRequiredService<InvoiceGuardOptions>();
+
+        Assert.Equal(1000m, options.MaxDailyCostUsd);
+        Assert.Equal(1000, options.MaxDailyModelCalls);
+    }
+
+    [Fact]
+    public void Resolve_DailyCostBelowInvoiceCap_ThrowsInvalidOperation()
+    {
+        var settings = ValidSettings();
+        settings["InvoiceGuard:MaxDailyCostUsd"] = "0.5";
+        using var provider = Build(new ServiceCollection().AddInvoiceGuard(Config(settings)));
+
+        Assert.Throws<InvalidOperationException>(() => provider.GetRequiredService<InvoiceGuardOptions>());
+    }
 }

@@ -23,7 +23,12 @@ public static class PolicyEngine
         var invoice = extraction.Invoice;
         if (extraction.Status != ExtractionStatus.Succeeded || invoice is null)
         {
-            Add(extraction.Status == ExtractionStatus.CostCapReached ? ReasonCode.CostCapReached : ReasonCode.ExtractionFailed,
+            Add(extraction.Status switch
+            {
+                ExtractionStatus.CostCapReached => ReasonCode.CostCapReached,
+                ExtractionStatus.DailyLimitReached => ReasonCode.DailyLimitReached,
+                _ => ReasonCode.ExtractionFailed,
+            },
                 $"Extraction did not succeed: {Sentence(extraction.Error ?? "no invoice data")}");
             return Escalated(reasons);
         }
@@ -59,9 +64,12 @@ public static class PolicyEngine
 
         if (verification.Status != VerificationStatus.Completed)
         {
-            add(verification.Status == VerificationStatus.CostCapReached
-                    ? ReasonCode.CostCapReached
-                    : ReasonCode.VerificationIncomplete,
+            add(verification.Status switch
+            {
+                VerificationStatus.CostCapReached => ReasonCode.CostCapReached,
+                VerificationStatus.DailyLimitReached => ReasonCode.DailyLimitReached,
+                _ => ReasonCode.VerificationIncomplete,
+            },
                 $"Verification did not complete: {Sentence(verification.Error ?? "unknown error")}");
         }
 

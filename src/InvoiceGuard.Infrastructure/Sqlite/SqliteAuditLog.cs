@@ -22,6 +22,7 @@ public sealed class SqliteAuditLog : IAuditLog, IAuditQueries
         connection.Open();
         CreateSchema(connection);
         AddReviewColumns(connection);
+        AddUsageIndex(connection);
     }
 
     public async Task RecordModelCallAsync(ModelCallAudit entry, CancellationToken cancellationToken = default)
@@ -98,6 +99,28 @@ public sealed class SqliteAuditLog : IAuditLog, IAuditQueries
         command.Parameters.AddWithValue("$invoice", invoiceKey);
         command.Parameters.AddWithValue("$approved", nameof(DecisionOutcome.AutoApproved));
         return Convert.ToInt64(await command.ExecuteScalarAsync(cancellationToken), CultureInfo.InvariantCulture) != 0;
+    }
+
+    public async Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        await using var connection = new SqliteConnection(_connectionString);
+        await connection.OpenAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        // Timestamps are fixed-width ISO 8601 UTC text, so text order is time order. Costs are summed as decimal
+        // here, not by SQLite as a floating-point number (MON-6).
+        command.CommandText = "SELECT estimated_cost_usd FROM model_calls WHERE timestamp_utc >= $since;";
+        command.Parameters.AddWithValue("$since", FormatTimestamp(since));
+
+        var calls = 0;
+        var cost = 0m;
+        await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+        while (await reader.ReadAsync(cancellationToken))
+        {
+            calls++;
+            cost += ParseDecimal(reader.GetString(0));
+        }
+
+        return new ModelUsage(calls, cost);
     }
 
     public async Task<IReadOnlyList<DecisionAudit>> ListDecisionsAsync(
@@ -276,6 +299,14 @@ public sealed class SqliteAuditLog : IAuditLog, IAuditQueries
             """;
         indexes.ExecuteNonQuery();
         transaction.Commit();
+    }
+
+    /// <summary>Step 3 (2026-12-21), for the daily limits: an index to count today's model calls quickly.</summary>
+    private static void AddUsageIndex(SqliteConnection connection)
+    {
+        using var command = connection.CreateCommand();
+        command.CommandText = "CREATE INDEX IF NOT EXISTS model_calls_time ON model_calls (timestamp_utc);";
+        command.ExecuteNonQuery();
     }
 
     private static string FormatTimestamp(DateTimeOffset timestamp) =>

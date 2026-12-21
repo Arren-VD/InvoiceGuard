@@ -7,11 +7,16 @@ public enum CallStatus
     Completed,
     /// <summary>The invoice had already reached its cost cap, so no call was made.</summary>
     SkippedCostCap,
+    /// <summary>
+    /// Today's model calls reached a daily limit (config <c>MaxDailyModelCalls</c> or <c>MaxDailyCostUsd</c>), or
+    /// today's usage could not be read, so no call was made.
+    /// </summary>
+    SkippedDailyLimit,
     /// <summary>The model declined the request (stop reason "refusal").</summary>
     Refused,
     /// <summary>The answer was cut off by max_tokens.</summary>
     Truncated,
-    /// <summary>The API call failed after the SDK's own retries.</summary>
+    /// <summary>The API call failed after the SDK's own retries (and the fallback model's, if one is set).</summary>
     ApiError,
     /// <summary>
     /// The model answered, but its audit row could not be written. Fails closed: the response is kept on the
@@ -28,3 +33,15 @@ public enum CallStatus
 
 /// <summary>What one guarded call returned. <see cref="Error"/> is a short message for people; null when completed.</summary>
 public sealed record CallResult(CallStatus Status, ModelResponse? Response, string? Error);
+
+/// <summary>
+/// What a structured-output call returned: the last call made, and its answer parsed into <typeparamref name="T"/>.
+/// <see cref="Value"/> is null when the call didn't answer or its answer was invalid; <see cref="InvalidOutput"/>
+/// then says what was wrong with the answer (null when the call itself failed).
+/// </summary>
+/// <param name="Retried">True if the first answer was invalid and the model was asked once more.</param>
+public sealed record StructuredCallResult<T>(CallResult Call, T? Value, string? InvalidOutput, bool Retried)
+    where T : class;
+
+/// <summary>A second model that takes over when the main one is out of quota, rate-limited or overloaded.</summary>
+public sealed record ModelFallback(IModelClient Client, string Model);

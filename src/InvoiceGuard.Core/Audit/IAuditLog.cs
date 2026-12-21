@@ -46,4 +46,13 @@ public interface IAuditLog
 
     /// <summary>True if this vendor's invoice with this number was auto-approved before (duplicate check).</summary>
     Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// How many model calls were recorded at or after <paramref name="since"/>, and what they cost. The daily limits
+    /// (config <c>MaxDailyModelCalls</c>, <c>MaxDailyCostUsd</c>) are checked against it before every call.
+    /// </summary>
+    Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default);
 }
+
+/// <summary>A count of model calls and their summed estimated cost.</summary>
+public sealed record ModelUsage(int Calls, decimal CostUsd);

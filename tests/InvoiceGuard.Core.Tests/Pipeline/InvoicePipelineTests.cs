@@ -296,17 +296,18 @@ public class InvoicePipelineTests
     }
 
     [Fact]
-    public async Task ProcessAsync_SecondExtractionFails_EscalatesAndNeverExtractsThirdTime()
+    public async Task ProcessAsync_SecondExtractionInvalid_GetsOneValidationRetryThenEscalates()
     {
         var h = new Harness();
         h.ExtractorReplies.Enqueue(InvoiceJson(total: "112"));
         h.VerifierReplies.Enqueue(OneMismatch);
         h.ExtractorReplies.Enqueue("not json");
+        h.ExtractorReplies.Enqueue("still not json");
 
         var r = await h.RunAsync();
 
         Assert.Equal(DecisionOutcome.Escalated, r.Decision.Outcome);
-        Assert.Equal(2, h.ExtractorCalls);
+        Assert.Equal(3, h.ExtractorCalls);
         Assert.Equal(1, h.VerifierCalls);
         Assert.Contains(r.Decision.Reasons, x => x.Code == ReasonCode.ExtractionFailed);
         Assert.True(r.ReExtracted);
@@ -916,5 +917,8 @@ public class InvoicePipelineTests
 
         public Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+
+        public Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ModelUsage(0, 0m));
     }
 }

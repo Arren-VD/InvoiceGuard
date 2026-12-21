@@ -54,6 +54,9 @@ public class InvoiceExtractorTests
     private static string WithTotal(string totalJson) =>
         EmptyJson.Replace("\"total\":null", $"\"total\":{totalJson}");
 
+    private static string WithLines(string linesJson) =>
+        EmptyJson.Replace("\"line_items\":[]", $"\"line_items\":{linesJson}");
+
     [Fact]
     public async Task ExtractAsync_Request_UsesOptionsDocumentSchemaAndUntrustedPrompt()
     {
@@ -143,9 +146,9 @@ public class InvoiceExtractorTests
     }
 
     [Fact]
-    public async Task ExtractAsync_FieldsAbsentFromJson_AreNull()
+    public async Task ExtractAsync_FieldsExplicitlyNull_AreNull()
     {
-        var r = await Extract("""{"invoice_number":"X"}""");
+        var r = await Extract(EmptyJson.Replace("\"invoice_number\":null", "\"invoice_number\":\"X\""));
         Assert.Equal(ExtractionStatus.Succeeded, r.Status);
         Assert.Equal("X", r.Invoice!.InvoiceNumber);
         Assert.Null(r.Invoice.Total);
@@ -154,10 +157,26 @@ public class InvoiceExtractorTests
     }
 
     [Fact]
-    public async Task ExtractAsync_LineItemQuantityAbsent_IsNullNotZero()
+    public async Task ExtractAsync_FieldsAbsentFromJson_FailsAsSchemaMismatch()
     {
-        var r = await Extract("""{"line_items":[{"description":"x"}]}""");
+        var r = await Extract("""{"invoice_number":"X"}""");
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Null(r.Invoice);
+        Assert.Contains("did not match the invoice schema", r.Error);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_LineItemQuantityNull_IsNullNotZero()
+    {
+        var r = await Extract(WithLines("""[{"description":"x","quantity":null,"unit_price":null,"tax_rate_percent":null,"line_total":null}]"""));
         Assert.Null(r.Invoice!.LineItems[0].Quantity);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_LineItemQuantityAbsent_Fails()
+    {
+        var r = await Extract(WithLines("""[{"description":"x","unit_price":null,"tax_rate_percent":null,"line_total":null}]"""));
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
     }
 
     [Fact]
@@ -264,9 +283,9 @@ public class InvoiceExtractorTests
     [Fact]
     public async Task ExtractAsync_ExplicitZeroLineAmounts_AreValidMoneyZero()
     {
-        var r = await Extract("""
-            {"line_items":[{"description":"free","unit_price":{"amount":0,"currency":"EUR"},"line_total":{"amount":0.00,"currency":"EUR"}}]}
-            """);
+        var r = await Extract(WithLines("""
+            [{"description":"free","quantity":1,"unit_price":{"amount":0,"currency":"EUR"},"tax_rate_percent":null,"line_total":{"amount":0.00,"currency":"EUR"}}]
+            """));
         Assert.Equal(ExtractionStatus.Succeeded, r.Status);
         Assert.Equal(new Money(0m, "EUR"), r.Invoice!.LineItems[0].UnitPrice);
         Assert.Equal(new Money(0m, "EUR"), r.Invoice.LineItems[0].LineTotal);
@@ -275,7 +294,7 @@ public class InvoiceExtractorTests
     [Fact]
     public async Task ExtractAsync_MoneyFieldsNull_StayNullAndSucceed()
     {
-        var r = await Extract("""{"subtotal":null,"tax_total":null,"total":null,"line_items":[{"unit_price":null,"line_total":null}]}""");
+        var r = await Extract(WithLines("""[{"description":null,"quantity":null,"unit_price":null,"tax_rate_percent":null,"line_total":null}]"""));
         Assert.Equal(ExtractionStatus.Succeeded, r.Status);
         Assert.Null(r.Invoice!.Total);
         Assert.Null(r.Invoice.LineItems[0].UnitPrice);
@@ -540,5 +559,95 @@ public class InvoiceExtractorTests
         for (var i = text.IndexOf(needle, StringComparison.Ordinal); i >= 0; i = text.IndexOf(needle, i + needle.Length, StringComparison.Ordinal))
             count++;
         return count;
+    }
+
+    public static TheoryData<string, string> InvalidAnswers => new()
+    {
+        { "unknown top-level field", EmptyJson.Replace("\"total\":null", "\"total\":null,\"extra\":1") },
+        { "number as string (amount)", WithTotal("""{"amount":"12.50","currency":"EUR"}""") },
+        { "number as string (quantity)", WithLines("""[{"description":null,"quantity":"2","unit_price":null,"tax_rate_percent":null,"line_total":null}]""") },
+        { "number given for a string", EmptyJson.Replace("\"invoice_number\":null", "\"invoice_number\":42") },
+        { "line_items null", EmptyJson.Replace("\"line_items\":[]", "\"line_items\":null") },
+        { "suspicious_text null", EmptyJson.Replace("\"suspicious_text\":[]", "\"suspicious_text\":null") },
+        { "suspicious_text absent", EmptyJson.Replace(",\"suspicious_text\":[]", "") },
+        { "line item null", WithLines("[null]") },
+        { "line item unknown field", WithLines("""[{"description":null,"quantity":null,"unit_price":null,"tax_rate_percent":null,"line_total":null,"sku":"x"}]""") },
+        { "money amount null", WithTotal("""{"amount":null,"currency":"EUR"}""") },
+        { "money amount absent", WithTotal("""{"currency":"EUR"}""") },
+        { "money currency absent", WithTotal("""{"amount":1}""") },
+        { "money unknown field", WithTotal("""{"amount":1,"currency":"EUR","note":"x"}""") },
+        { "total is a bare number", WithTotal("12.5") },
+        { "top-level array", "[]" },
+        { "JSON null", "null" },
+        { "empty text", "" },
+    };
+
+    [Theory]
+    [MemberData(nameof(InvalidAnswers))]
+    public async Task ExtractAsync_AnswerBreaksSchema_FailsAsSchemaMismatch(string _, string json)
+    {
+        var r = await Extract(json);
+
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Null(r.Invoice);
+        Assert.Contains("did not match the invoice schema", r.Error);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_InvalidThenValidAnswer_RetriesOnceAndSucceeds()
+    {
+        var i = 0;
+        var client = new FakeModelClient(_ => new ModelResponse("test-model", i++ == 0 ? "{\"invoice_number\":\"X\"}" : FullJson,
+            "end_turn", new TokenUsage(1000, 500, 0, 0), 42));
+        var (ex, _, run) = Setup(client);
+
+        var r = await ex.ExtractAsync(run, Doc);
+
+        Assert.Equal(ExtractionStatus.Succeeded, r.Status);
+        Assert.Equal("INV-001", r.Invoice!.InvoiceNumber);
+        Assert.Equal(2, client.Requests.Count);
+        Assert.Contains("<validation_error>", client.Requests[1].UserText);
+        Assert.Equal(["extractor", "extractor-retry"], _audit.Entries.Select(e => e.Agent));
+    }
+
+    [Fact]
+    public async Task ExtractAsync_InvalidTwice_FailsAfterExactlyTwoCalls()
+    {
+        var client = FakeModelClient.ReturningText("{}");
+        var (ex, _, run) = Setup(client);
+
+        var r = await ex.ExtractAsync(run, Doc);
+
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Equal(2, client.Requests.Count);
+        Assert.Equal(2, _audit.Entries.Count);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_FirstAnswerInvalidAndRunOverCap_FailsWithoutRetry()
+    {
+        // Each call costs 0.0105 USD, so a 0.01 cap is passed by the first call.
+        var client = FakeModelClient.ReturningText("{}");
+        var (ex, _, run) = Setup(client, cap: 0.01m);
+
+        var r = await ex.ExtractAsync(run, Doc);
+
+        Assert.Equal(ExtractionStatus.Failed, r.Status);
+        Assert.Single(client.Requests);
+    }
+
+    [Fact]
+    public async Task ExtractAsync_DailyLimitReached_ReturnsDailyLimitReachedWithoutCallingModel()
+    {
+        _options.MaxDailyModelCalls = 0; // zero calls so far already reach a limit of 0
+        var (ex, client, run) = Setup(FakeModelClient.ReturningText(FullJson));
+
+        var r = await ex.ExtractAsync(run, Doc);
+
+        Assert.Equal(ExtractionStatus.DailyLimitReached, r.Status);
+        Assert.Null(r.Invoice);
+        Assert.NotNull(r.Error);
+        Assert.Empty(client.Requests);
+        Assert.Empty(_audit.Entries);
     }
 }

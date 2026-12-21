@@ -120,7 +120,9 @@ comment or the PR description. **may** = allowed, your call.
 - **ERR-6** Don't catch and rethrow without adding information. To rethrow, use `throw;`, not `throw ex;`.
 - **ERR-7** Error messages say what failed and with which value, so a reader can act on them. They never contain
   keys, tokens, full invoice text or document bytes.
-- **ERR-8** No retry loops. The SDK retries transient API errors; anything else escalates.
+- **ERR-8** No retry loops. The SDK retries transient API errors; anything else escalates. Two bounded exceptions,
+  both in `GuardedModelCaller`: one more call after a schema-invalid answer, and one call to the configured fallback
+  model after a quota, rate-limit or overload error.
 
 ## 7. Async and cancellation (ASY)
 

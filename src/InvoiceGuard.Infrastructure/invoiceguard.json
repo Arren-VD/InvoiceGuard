@@ -3,6 +3,8 @@
     "Provider": "gemini",
     "Model": "gemini-3.5-flash-lite",
     "MaxCostPerInvoiceUsd": 0.50,
+    "MaxDailyCostUsd": 2.00,
+    "MaxDailyModelCalls": 200,
     "RequestTimeoutSeconds": 90,
     "MaxSecondsPerInvoice": 300,
     "DatabasePath": "invoiceguard.db",

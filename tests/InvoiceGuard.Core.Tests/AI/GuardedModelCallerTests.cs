@@ -238,6 +238,9 @@ public class GuardedModelCallerTests
 
         public Task<bool> HasAutoApprovedAsync(string vendorId, string invoiceNumber, CancellationToken cancellationToken = default) =>
             Task.FromResult(false);
+
+        public Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new ModelUsage(0, 0m));
     }
 
     private static GuardedModelCaller CallerWith(IModelClient c, IAuditLog log) => new(c, log, TestOptions.Valid());

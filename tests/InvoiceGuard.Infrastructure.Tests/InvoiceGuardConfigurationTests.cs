@@ -1,3 +1,4 @@
+using InvoiceGuard.Core.Configuration;
 using Microsoft.Extensions.Configuration;
 
 namespace InvoiceGuard.Infrastructure.Tests;
@@ -59,4 +60,15 @@ public class InvoiceGuardConfigurationTests
     [Fact]
     public void InvoiceGuardJson_IsCopiedToOutputFolder() =>
         Assert.True(File.Exists(Path.Combine(AppContext.BaseDirectory, InvoiceGuardConfiguration.FileName)));
+
+    [Fact]
+    public void AddInvoiceGuardSettings_ShippedConfig_BindsToValidOptions()
+    {
+        var config = new ConfigurationBuilder().AddInvoiceGuardSettings().Build();
+        var options = config.GetSection("InvoiceGuard").Get<InvoiceGuardOptions>()!;
+
+        options.Validate();
+        Assert.True(options.MaxDailyModelCalls > 0);
+        Assert.True(options.MaxDailyCostUsd >= options.MaxCostPerInvoiceUsd);
+    }
 }

@@ -65,9 +65,10 @@ sequenceDiagram
     participant A as IAuditLog
     H->>P: ProcessAsync(run, document)
     P->>E: ExtractAsync
-    E->>G: CallAsync (cost cap, audit row)
+    E->>G: CallStructuredAsync (cost cap, daily limits, audit row)
+    Note over G: an invalid answer is asked for once more;<br/>quota or overload goes once to the fallback model
     P->>V: VerifyAsync (rules first, then the model)
-    V->>G: CallAsync
+    V->>G: CallStructuredAsync
     opt the verifier found a mismatch (at most once)
         P->>E: ExtractAsync with a correction hint
         P->>V: VerifyAsync
@@ -86,9 +87,10 @@ an escalation with a reason code. No error path can end in `AutoApproved` (ERR-4
 
 | Step | Model | Plain code |
 | --- | --- | --- |
-| Read the document into JSON | Extractor | Parses strictly into `Invoice`, rejects bad currencies and dates |
+| Read the document into JSON | Extractor | Parses strictly into `Invoice`: every field present, right types, no extras, valid currencies and dates; one retry if not |
 | Check the JSON against the document | Verifier | Required fields, one currency, every sum recomputed |
-| Spot injected instructions | Both agents report them | `InjectionScanner` checks the extracted text on its own |
+| Spot injected instructions | Both agents report them | `InjectionScanner` checks the extracted text on its own (EN, DE, FR, NL) |
+| Stay within budget | Never | `GuardedModelCaller`: per-invoice cost cap, daily spend and call limits, fallback model |
 | Approve or escalate | Never | `PolicyEngine` |
 | Email to the vendor | Never | Fixed sentence per reason code |
 
@@ -114,7 +116,8 @@ Money is stored as invariant-culture text, so a `decimal` round-trips exactly (M
 ## Configuration
 
 `src/InvoiceGuard.Infrastructure/invoiceguard.json` is the one settings file: provider, model, token budgets,
-effort, cost cap, time limits, amount tolerance and model prices. It is copied next to every host. A host's own
+effort, cost cap, daily limits (`MaxDailyCostUsd`, `MaxDailyModelCalls`, per UTC day), time limits, amount
+tolerance, the optional `Fallback` model and model prices. It is copied next to every host. A host's own
 `appsettings.json` (only the web app has one, for its URL and upload limit) and `InvoiceGuard__*` environment
 variables override it.
 

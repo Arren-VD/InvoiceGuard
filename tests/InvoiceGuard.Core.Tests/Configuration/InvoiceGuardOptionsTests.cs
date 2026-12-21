@@ -243,4 +243,95 @@ public class InvoiceGuardOptionsTests
     {
         Assert.Equal(["anthropic", "gemini"], InvoiceGuardOptions.AllowedProviders.Order(StringComparer.Ordinal));
     }
+
+    [Fact]
+    public void Validate_DailyCostEqualToInvoiceCap_DoesNotThrow()
+    {
+        var o = TestOptions.Valid(2m); o.MaxDailyCostUsd = 2m;
+        o.Validate();
+    }
+
+    [Fact]
+    public void Validate_DailyCostBelowInvoiceCap_ThrowsNamingSetting()
+    {
+        var o = TestOptions.Valid(2m); o.MaxDailyCostUsd = 1.99m;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("MaxDailyCostUsd", ex.Message);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-5)]
+    public void Validate_DailyCallsNotPositive_ThrowsNamingSetting(int calls)
+    {
+        var o = TestOptions.Valid(); o.MaxDailyModelCalls = calls;
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("MaxDailyModelCalls", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_NoFallback_DoesNotThrow()
+    {
+        var o = TestOptions.Valid(); o.Fallback = null;
+        o.Validate();
+    }
+
+    [Theory]
+    [InlineData("gemini", "big-model")]
+    [InlineData("anthropic", "big-model")]
+    public void Validate_FallbackWithPricing_DoesNotThrow(string provider, string model)
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = provider, Model = model };
+        o.Validate();
+    }
+
+    [Fact]
+    public void Validate_FallbackSameProviderAndModel_Throws()
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = o.Provider, Model = o.Model };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Fallback", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_FallbackSameModelOtherProvider_DoesNotThrow()
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = "gemini", Model = o.Model };
+        o.Validate();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("   ")]
+    public void Validate_FallbackBlankModel_Throws(string model)
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = "gemini", Model = model };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Fallback:Model", ex.Message);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("Gemini")]
+    [InlineData("openai")]
+    public void Validate_FallbackUnknownProvider_Throws(string provider)
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = provider, Model = "big-model" };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("Fallback:Provider", ex.Message);
+    }
+
+    [Fact]
+    public void Validate_FallbackModelWithoutPricing_ThrowsNamingModel()
+    {
+        var o = TestOptions.Valid();
+        o.Fallback = new FallbackModelSettings { Provider = "gemini", Model = "unpriced" };
+        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
+        Assert.Contains("unpriced", ex.Message);
+    }
 }

@@ -46,6 +46,14 @@ To use Claude instead of Gemini, set `"Provider": "anthropic"` and a Claude mode
 [`invoiceguard.json`](src/InvoiceGuard.Infrastructure/invoiceguard.json), the one settings file all three apps share,
 and set `ANTHROPIC_API_KEY`.
 
+When the Gemini free quota runs out, a fallback model can take over. Add a `Fallback` section to
+`invoiceguard.json` with another provider or model, for example a second Gemini model with its own free quota
+(it needs an entry in `Pricing` too):
+
+```json
+"Fallback": { "Provider": "gemini", "Model": "gemini-3.8-flash" }
+```
+
 ## How it works
 
 ```mermaid
@@ -77,7 +85,8 @@ flowchart LR
    is never sent.
 
 Every model call is logged to an append-only SQLite audit table, with model, tokens, latency and estimated cost. Each
-invoice has a cost cap and a time limit. Hitting either escalates the invoice.
+invoice has a cost cap and a time limit, and all calls share a daily spend and call limit. Hitting any of them
+escalates the invoice. A model answer that doesn't match its JSON schema exactly is rejected and asked for once more.
 
 ## Accuracy
 

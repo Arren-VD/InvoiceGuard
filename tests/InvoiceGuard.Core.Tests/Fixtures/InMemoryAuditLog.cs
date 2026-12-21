@@ -25,4 +25,10 @@ public sealed class InMemoryAuditLog : IAuditLog
             d.Outcome == DecisionOutcome.AutoApproved
             && string.Equals(d.VendorId, vendorId, StringComparison.Ordinal)
             && string.Equals(d.InvoiceNumber?.Trim(), invoiceNumber.Trim(), StringComparison.OrdinalIgnoreCase)));
+
+    public Task<ModelUsage> GetModelUsageSinceAsync(DateTimeOffset since, CancellationToken cancellationToken = default)
+    {
+        var today = Entries.Where(e => e.Timestamp >= since).ToList();
+        return Task.FromResult(new ModelUsage(today.Count, today.Sum(e => e.EstimatedCostUsd)));
+    }
 }

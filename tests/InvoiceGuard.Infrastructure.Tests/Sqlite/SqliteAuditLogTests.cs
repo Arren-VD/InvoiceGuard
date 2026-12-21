@@ -317,4 +317,95 @@ public class SqliteAuditLogTests : IDisposable
         _ = new SqliteAuditLog(Cs);
         Assert.Equal(2L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'decisions'"));
     }
+
+    private static ModelCallAudit At(DateTimeOffset when, decimal cost) =>
+        Entry(cost) with { Timestamp = when };
+
+    [Fact]
+    public async Task GetModelUsageSinceAsync_EmptyLog_ReturnsZero()
+    {
+        var usage = await new SqliteAuditLog(Cs).GetModelUsageSinceAsync(DateTimeOffset.MinValue.AddYears(1));
+
+        Assert.Equal(new ModelUsage(0, 0m), usage);
+    }
+
+    [Fact]
+    public async Task GetModelUsageSinceAsync_RowsBeforeAndAfter_CountsOnlyRowsAtOrAfterSince()
+    {
+        var log = new SqliteAuditLog(Cs);
+        var since = new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero);
+        await log.RecordModelCallAsync(At(since.AddTicks(-1), 100m));
+        await log.RecordModelCallAsync(At(since, 0.1m));
+        await log.RecordModelCallAsync(At(since.AddHours(5), 0.2m));
+
+        var usage = await log.GetModelUsageSinceAsync(since);
+
+        Assert.Equal(2, usage.Calls);
+        Assert.Equal(0.3m, usage.CostUsd);
+    }
+
+    [Fact]
+    public async Task GetModelUsageSinceAsync_ManySmallCosts_SumsExactlyAsDecimal()
+    {
+        var log = new SqliteAuditLog(Cs);
+        var since = new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero);
+        for (var i = 0; i < 10; i++)
+            await log.RecordModelCallAsync(At(since.AddMinutes(i), 0.1m));
+
+        var usage = await log.GetModelUsageSinceAsync(since);
+
+        Assert.Equal(10, usage.Calls);
+        Assert.Equal(1.0m, usage.CostUsd);
+    }
+
+    [Fact]
+    public async Task GetModelUsageSinceAsync_SinceWithOffset_ComparesInUtc()
+    {
+        var log = new SqliteAuditLog(Cs);
+        // 2026-05-10 02:00 at +02:00 is exactly 2026-05-10 00:00 UTC.
+        await log.RecordModelCallAsync(At(new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero), 1m));
+        await log.RecordModelCallAsync(At(new DateTimeOffset(2026, 5, 9, 23, 59, 59, TimeSpan.Zero), 1m));
+
+        var usage = await log.GetModelUsageSinceAsync(new DateTimeOffset(2026, 5, 10, 2, 0, 0, TimeSpan.FromHours(2)));
+
+        Assert.Equal(1, usage.Calls);
+    }
+
+    [Fact]
+    public async Task GetModelUsageSinceAsync_FailedCallRowsWithZeroCost_AreCounted()
+    {
+        var log = new SqliteAuditLog(Cs);
+        var since = new DateTimeOffset(2026, 5, 10, 0, 0, 0, TimeSpan.Zero);
+        await log.RecordModelCallAsync(At(since.AddHours(1), 0m) with { Outcome = "api_error: Other: x", ServedModel = null });
+
+        var usage = await log.GetModelUsageSinceAsync(since);
+
+        Assert.Equal(new ModelUsage(1, 0m), usage);
+    }
+
+    [Fact]
+    public void Constructor_NewDb_CreatesModelCallsTimeIndex()
+    {
+        _ = new SqliteAuditLog(Cs);
+
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE type = 'index' AND name = 'model_calls_time'"));
+    }
+
+    [Fact]
+    public async Task Constructor_ExistingDbWithoutTimeIndex_AddsIndexAndKeepsRows()
+    {
+        await new SqliteAuditLog(Cs).RecordModelCallAsync(Entry(1m));
+        using (var c = new SqliteConnection(Cs))
+        {
+            c.Open();
+            using var cmd = c.CreateCommand();
+            cmd.CommandText = "DROP INDEX model_calls_time";
+            cmd.ExecuteNonQuery();
+        }
+
+        _ = new SqliteAuditLog(Cs);
+
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM sqlite_master WHERE name = 'model_calls_time'"));
+        Assert.Equal(1L, Scalar("SELECT COUNT(*) FROM model_calls"));
+    }
 }
