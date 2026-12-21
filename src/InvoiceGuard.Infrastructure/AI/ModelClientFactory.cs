@@ -41,12 +41,18 @@ public static class ModelClientFactory
         catch (ArgumentException ex)
         {
             // The Gemini SDK throws ArgumentException when GEMINI_API_KEY isn't set.
-            var variable = provider == InvoiceGuardOptions.GeminiProvider ? "GEMINI_API_KEY" : "ANTHROPIC_API_KEY";
-            throw new InvalidOperationException(
-                $"The {provider} client could not start: {ex.Message} Set {variable} (for example " +
-                $"`setx {variable} \"your-key\"`), then open a new terminal or restart Visual Studio so it sees it.", ex);
+            var hint = provider switch
+            {
+                InvoiceGuardOptions.GeminiProvider => KeyHint("GEMINI_API_KEY"),
+                InvoiceGuardOptions.AnthropicProvider => KeyHint("ANTHROPIC_API_KEY"),
+                _ => "Check OllamaEndpoint and RequestTimeoutSeconds.",
+            };
+            throw new InvalidOperationException($"The {provider} client could not start: {ex.Message} {hint}", ex);
         }
     }
+
+    private static string KeyHint(string variable) =>
+        $"Set {variable} (for example `setx {variable} \"your-key\"`), then open a new terminal or restart Visual Studio so it sees it.";
 
     /// <summary>The endpoint with a trailing slash, so "api/chat" is added to its path instead of replacing the last part.</summary>
     internal static Uri OllamaBaseAddress(string endpoint) =>

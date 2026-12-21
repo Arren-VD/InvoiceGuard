@@ -59,6 +59,19 @@ public class ModelClientFactoryTests
     }
 
     [Fact]
+    public void Create_OllamaProviderWithBadTimeout_HintsAtOllamaSettingsNotApiKey()
+    {
+        var options = TestOptions.Valid();
+        options.Provider = "ollama";
+        options.RequestTimeoutSeconds = -5;
+
+        var ex = Assert.Throws<InvalidOperationException>(() => ModelClientFactory.Create(options));
+
+        Assert.Contains("OllamaEndpoint", ex.Message);
+        Assert.DoesNotContain("API_KEY", ex.Message);
+    }
+
+    [Fact]
     public void CreateFallback_UnknownFallbackProvider_ThrowsNamingProvider()
     {
         var options = TestOptions.Valid();
