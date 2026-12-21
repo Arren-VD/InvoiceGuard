@@ -69,7 +69,7 @@ sequenceDiagram
     H->>P: ProcessAsync(run, document)
     P->>E: ExtractAsync
     E->>G: CallStructuredAsync (cost cap, daily limits, audit row)
-    Note over G: an invalid answer is asked for once more;<br/>quota or overload goes once to the fallback model
+    Note over G: an invalid answer is asked for once more<br/>quota or overload goes once to the fallback model
     P->>V: VerifyAsync (rules first, then the model)
     V->>G: CallStructuredAsync
     opt the verifier found a mismatch (at most once)
