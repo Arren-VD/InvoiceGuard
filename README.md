@@ -40,8 +40,9 @@ dotnet run --project src/InvoiceGuard.Cli -- seed samples/demo-data.json
 dotnet run --project src/InvoiceGuard.Cli -- process samples/sample-invoice-moonbeam.pdf
 ```
 
-To use Claude instead of Gemini, set `"Provider": "anthropic"` and a Claude model id in `appsettings.json`, and set
-`ANTHROPIC_API_KEY`.
+To use Claude instead of Gemini, set `"Provider": "anthropic"` and a Claude model id in
+[`invoiceguard.json`](src/InvoiceGuard.Infrastructure/invoiceguard.json), the one settings file all three apps share,
+and set `ANTHROPIC_API_KEY`.
 
 ## How it works
 
@@ -78,8 +79,9 @@ invoice has a cost cap and a time limit. Hitting either escalates the invoice.
 
 ## Accuracy
 
-An [eval set](evals/README.md) of 11 synthetic invoices covers clean invoices, a PNG image and every main escalation
-rule, including a prompt-injection attempt. Latest run with Gemini 3.5 Flash-Lite ([details](evals/results.md)):
+An [eval set](evals/README.md) of 12 synthetic invoices covers clean invoices, a PNG image and every main escalation
+rule, including two prompt-injection attempts. Latest full run, on the first 11 cases, with Gemini 3.5 Flash-Lite
+([details](evals/results.md)):
 
 | Measure | Score |
 | --- | --- |
@@ -101,19 +103,24 @@ on messy real-world scans.
   total that code can't reconcile is never approved.
 - **Fail closed.** API errors, timeouts, cost-cap hits and unreadable documents all escalate the invoice.
 - **Uploads are checked by content.** File types are checked by magic bytes, and sizes are capped. The web UI only
-  listens on localhost.
+  listens on localhost, needs a custom header on uploads (so another site can't post files through your browser), and
+  sends a strict Content-Security-Policy.
 - **No secrets in code.** Keys come from environment variables, and tests never call a real API.
 
 ## Project layout
 
+Clean architecture: the domain and the pipeline in `Core` have no package references, `Infrastructure` plugs in the
+model SDKs and SQLite, and the three apps only wire things up. See [`docs/architecture.md`](docs/architecture.md).
+
 | Path | What it is |
 | --- | --- |
-| [`src/InvoiceGuard.Core`](src/InvoiceGuard.Core) | Models, extractor, verifier, policy engine, pipeline, model clients, audit log, PO database |
+| [`src/InvoiceGuard.Core`](src/InvoiceGuard.Core) | Domain, the extractor and verifier agents, plain-code checks, policy engine, pipeline. No SDKs, no database |
+| [`src/InvoiceGuard.Infrastructure`](src/InvoiceGuard.Infrastructure) | Gemini and Anthropic clients, SQLite PO database and audit log, shared settings and wiring |
 | [`src/InvoiceGuard.Web`](src/InvoiceGuard.Web) | Minimal API and a static page that streams progress while an invoice is processed |
 | [`src/InvoiceGuard.Cli`](src/InvoiceGuard.Cli) | `seed`, `extract` and `process` for a file or a folder |
-| [`tests/InvoiceGuard.Core.Tests`](tests/InvoiceGuard.Core.Tests) | xUnit tests with fake model clients and recorded responses |
+| [`evals`](evals) | Labelled synthetic invoices, the eval runner and scorer, and the latest score |
+| [`tests`](tests) | One xUnit project per production project, with fake model clients and recorded responses |
 | [`samples`](samples) | A synthetic invoice and demo seed data |
-| [`evals`](evals) | Labelled synthetic invoices, the eval runner and the latest score |
 
 Stack: C# on .NET 8, `Google.GenAI` for Gemini, the Anthropic C# SDK for Claude, `Microsoft.Data.Sqlite` and xUnit.
 

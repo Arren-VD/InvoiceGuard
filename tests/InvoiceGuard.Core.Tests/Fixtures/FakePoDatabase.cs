@@ -1,4 +1,5 @@
 using InvoiceGuard.Core.Data;
+using InvoiceGuard.Core.Domain;
 
 namespace InvoiceGuard.Core.Tests.Fixtures;
 

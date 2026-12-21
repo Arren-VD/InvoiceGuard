@@ -1,16 +1,6 @@
-﻿<Project Sdk="Microsoft.NET.Sdk">
+<Project Sdk="Microsoft.NET.Sdk">
 
-  <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-  </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Anthropic" Version="13.22.0" />
-    <PackageReference Include="Google.GenAI" Version="2.2.0" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="9.0.23" />
-  </ItemGroup>
+  <!-- The domain and the pipeline. No package references on purpose: no model SDK, no database (ARC-1, ARC-2). -->
 
   <ItemGroup>
     <InternalsVisibleTo Include="InvoiceGuard.Core.Tests" />

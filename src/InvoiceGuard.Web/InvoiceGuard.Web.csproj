@@ -1,14 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
 
-  <PropertyGroup>
-    <TargetFramework>net8.0</TargetFramework>
-    <ImplicitUsings>enable</ImplicitUsings>
-    <Nullable>enable</Nullable>
-    <AssemblyName>InvoiceGuard.Web</AssemblyName>
-  </PropertyGroup>
-
   <ItemGroup>
-    <ProjectReference Include="..\InvoiceGuard.Core\InvoiceGuard.Core.csproj" />
+    <ProjectReference Include="..\InvoiceGuard.Infrastructure\InvoiceGuard.Infrastructure.csproj" />
   </ItemGroup>
 
 </Project>

@@ -1,5 +1,4 @@
-using System.Text.Json;
-using InvoiceGuard.Core.Data;
+using InvoiceGuard.Infrastructure.Sqlite;
 
 namespace InvoiceGuard.Web;
 
@@ -14,9 +13,7 @@ internal static class DemoData
             return;
         }
 
-        var seed = JsonSerializer.Deserialize<PoSeedData>(await File.ReadAllTextAsync(path),
-                       new JsonSerializerOptions(JsonSerializerDefaults.Web))
-                   ?? throw new InvalidOperationException($"'{path}' holds no seed data.");
+        var seed = await PoSeedData.LoadAsync(path);
         await database.SeedAsync(seed);
         logger.LogInformation("Seeded {Vendors} vendors and {Pos} POs from {Path}.",
             seed.Vendors.Count, seed.PurchaseOrders.Count, path);

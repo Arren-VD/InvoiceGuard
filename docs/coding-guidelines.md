@@ -19,7 +19,7 @@ comment or the PR description. **may** = allowed, your call.
   braces, `using` order and `var` usage.
 - **STY-2** File-scoped namespaces (`namespace InvoiceGuard.Core.AI;`). The namespace matches the folder.
 - **STY-3** One public type per file, named after the file. Exception: small records and enums that belong
-  together may share a file (`Models.cs`, `CallStatus` next to `GuardedModelCaller`).
+  together may share a file (`Decision`, `ReasonCode` and `DecisionReason` in `Domain/Decision.cs`).
 - **STY-4** `using` directives go above the namespace, `System.*` first, no unused ones. Rely on implicit usings;
   don't repeat them.
 - **STY-5** Use `var` when the type is obvious from the right-hand side or unimportant. Write the type when it
@@ -41,7 +41,7 @@ comment or the PR description. **may** = allowed, your call.
   parameters and locals. `_camelCase` for private fields. `I` prefix for interfaces.
 - **NAM-2** Async methods end in `Async`. Methods that return `bool` and an `out` value start with `Try`.
 - **NAM-3** Booleans read as a question: `IsOverCap`, `HasErrors`, `CanApprove`.
-- **NAM-4** Use the domain words from `Models.cs` and `AGENTS.md`: invoice, line item, purchase order (PO),
+- **NAM-4** Use the domain words from `Core/Domain` and `AGENTS.md`: invoice, line item, purchase order (PO),
   vendor, verify, escalate, auto-approve. Don't invent synonyms (`bill`, `supplier`, `reject`) for the same thing.
 - **NAM-5** No abbreviations except well-known ones: `Id`, `Po`, `Vat`, `Usd`, `Json`, `Pdf`, `Mcp`, `Ms`.
   Acronyms of three or more letters are Pascal-cased (`JsonSchema`, `McpServer`). Two-letter ones stay upper
@@ -52,11 +52,13 @@ comment or the PR description. **may** = allowed, your call.
 
 ## 3. Architecture and design (ARC)
 
-- **ARC-1** Dependencies point inward: `Cli` and `McpServer` depend on `Core`; `Core` depends on neither. `Core`
-  never touches the console, `Environment`, command-line args or config files; hosts read config and pass
-  `InvoiceGuardOptions` in.
-- **ARC-2** Each model SDK is used only in its client (`AI/AnthropicModelClient.cs`, `AI/GeminiModelClient.cs`). Everything else talks to
-  `IModelClient`. SQLite is used only in the data and audit classes.
+- **ARC-1** Dependencies point inward: the hosts (`Web`, `Cli`, `Evals`, later `McpServer`) depend on
+  `Infrastructure`, which depends on `Core`; `Core` depends on nothing and has no package references. `Core` never
+  touches the console, `Environment`, command-line args or config files. Hosts wire the app with
+  `AddInvoiceGuard()` and never build the pipeline by hand.
+- **ARC-2** Each model SDK is used only in its client (`Infrastructure/AI/AnthropicModelClient.cs`,
+  `Infrastructure/AI/GeminiModelClient.cs`). Everything else talks to `IModelClient`. SQLite is used only in
+  `Infrastructure/Sqlite`.
 - **ARC-3** Every model call goes through `GuardedModelCaller`. No other class calls `IModelClient` directly.
 - **ARC-4** The pipeline is fixed: extract, verify, at most one re-extraction, decide. No loops that let a model
   choose the next step.
@@ -156,7 +158,7 @@ The product rules in `AGENTS.md` ("Rules for the product's AI calls") apply. In 
   instruction-like text (as `suspicious_text`) instead of following it.
 - **AI-4** Every call uses structured outputs with a JSON schema. Keep each schema next to the code that parses
   it, and keep it within the API's limits (see `HANDOFF.md` for the current count).
-- **AI-5** Parse model output strictly into the records in `Models.cs`, then validate it (currency codes, dates,
+- **AI-5** Parse model output strictly into the records in `Core/Domain`, then validate it (currency codes, dates,
   totals) before anything uses it. Malformed output is a failed call, not a crash.
 - **AI-6** Prompts are `const` raw string literals in the agent class that uses them. A prompt change is a code
   change: it gets a test or an eval run, and the PR says so.
@@ -206,7 +208,8 @@ The product rules in `AGENTS.md` ("Rules for the product's AI calls") apply. In 
 ## 13. Testing (TST)
 
 - **TST-1** xUnit. Test files mirror the source layout:
-  `src/InvoiceGuard.Core/AI/GuardedModelCaller.cs` -> `tests/InvoiceGuard.Core.Tests/AI/GuardedModelCallerTests.cs`.
+  `src/InvoiceGuard.Core/AI/GuardedModelCaller.cs` -> `tests/InvoiceGuard.Core.Tests/AI/GuardedModelCallerTests.cs`,
+  one test project per production project.
 - **TST-2** Names are `Method_Condition_ExpectedResult`. One behaviour per test; arrange, act, assert.
 - **TST-3** Unit tests never call the real API, the network or the clock. Use `FakeModelClient`,
   `InMemoryAuditLog`, a fake `TimeProvider` and fixtures in `tests/.../Fixtures/`.
@@ -225,7 +228,8 @@ The product rules in `AGENTS.md` ("Rules for the product's AI calls") apply. In 
 
 ## 14. Dependencies and build (DEP)
 
-- **DEP-1** Pin exact package versions in the `.csproj`. No floating versions, no prerelease packages.
+- **DEP-1** Pin exact package versions once, in `Directory.Packages.props` (central package management); a `.csproj`
+  names the package without a version. No floating versions, no prerelease packages.
 - **DEP-2** A new package needs a reason in the PR description, and must target `net8.0` (or `netstandard2.x`).
   Prefer the BCL when it does the job.
 - **DEP-3** The build has zero warnings: `Directory.Build.props` turns warnings into errors. Don't suppress a

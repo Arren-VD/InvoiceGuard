@@ -1,0 +1,38 @@
+namespace InvoiceGuard.Core.Domain;
+
+public enum DecisionOutcome { AutoApproved, Escalated }
+
+/// <summary>Why an invoice was escalated. The code decides whether the vendor is asked to fix something.</summary>
+public enum ReasonCode
+{
+    ExtractionFailed,
+    CostCapReached,
+    VerificationIncomplete,
+    /// <summary>A plain-code check found a problem in the document itself (missing field, sums that don't add up).</summary>
+    DocumentProblem,
+    /// <summary>The model pass says the extracted data differs from the document.</summary>
+    ExtractionMismatch,
+    SuspiciousText,
+    MissingPoNumber,
+    UnknownPo,
+    UnknownVendor,
+    VendorNotApproved,
+    VendorMismatch,
+    CurrencyMismatch,
+    OverPoTotal,
+    NoApprovalLimit,
+    OverApprovalLimit,
+    DuplicateInvoice,
+    ProcessingError,
+    /// <summary>The invoice ran past its time limit (config <c>MaxSecondsPerInvoice</c>), usually a slow model API.</summary>
+    TimedOut,
+    DecisionNotRecorded,
+}
+
+public sealed record DecisionReason(ReasonCode Code, string Message);
+
+/// <summary>
+/// The final approve/escalate decision. Only <c>PolicyEngine</c> (plain code) produces one. An approval has no
+/// reasons; an escalation has at least one.
+/// </summary>
+public sealed record Decision(DecisionOutcome Outcome, IReadOnlyList<DecisionReason> Reasons);
