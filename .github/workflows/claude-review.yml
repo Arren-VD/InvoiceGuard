@@ -21,6 +21,8 @@ jobs:
       contents: read
       pull-requests: write
       id-token: write
+    outputs:
+      fixed-threads: ${{ steps.fixed.outputs.threads }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -101,32 +103,18 @@ jobs:
             --max-turns 25
             --allowedTools "mcp__github_inline_comment__create_inline_comment,Bash(gh pr comment:*),Bash(gh pr diff:*),Bash(gh pr view:*),Read,Grep,Glob,Write"
 
-      # Resolving is done here, not by Claude: only threads from the list above can be resolved, each gets a
-      # reply saying which commit fixed it, and Claude gets no write access to review threads. (Write is only for
-      # fixed-threads.txt; the job has read-only contents and nothing pushes, so file writes go nowhere.)
-      - name: Resolve findings Claude marked as fixed
+      # Hands the threads Claude marked as fixed to the resolve-fixed job. Only well-formed thread ids pass;
+      # that job checks each one against the open Claude findings again before it touches it. (Claude's Write is
+      # only for fixed-threads.txt; this job has read-only contents and nothing pushes, so file writes go nowhere.)
+      - name: Collect findings Claude marked as fixed
+        id: fixed
         if: success()
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPO: ${{ github.repository }}
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           set -euo pipefail
           [ -f .claude-review/fixed-threads.txt ] || { echo "No findings marked as fixed."; exit 0; }
-          sort -u .claude-review/fixed-threads.txt | while read -r thread_id; do
-            [ -n "$thread_id" ] || continue
-            comment_id=$(jq -r --arg t "$thread_id" '.[] | select(.thread_id == $t) | .comment_id' .claude-review/open-findings.json)
-            if [ -z "$comment_id" ]; then
-              echo "::warning::Skipping $thread_id: it isn't one of the open Claude findings."
-              continue
-            fi
-            gh api "repos/$REPO/pulls/$PR/comments/$comment_id/replies" \
-              -f body="Fixed in ${SHA:0:7}, checked by the Claude review on that commit." > /dev/null
-            gh api graphql -F id="$thread_id" \
-              -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' > /dev/null
-            echo "Resolved $thread_id"
-          done
+          threads=$(grep -E '^PRRT_[A-Za-z0-9_-]+$' .claude-review/fixed-threads.txt | sort -u | tr '\n' ' ' || true)
+          echo "Marked as fixed: ${threads:-none}"
+          echo "threads=$threads" >> "$GITHUB_OUTPUT"
 
       # Each review posts a new summary. Collapse the older ones as outdated, so the PR shows only the latest.
       # Findings posted as top-level comments (they start with a severity tag) stay visible.
@@ -154,4 +142,55 @@ jobs:
             gh api graphql -F id="$id" \
               -f query='mutation($id: ID!) { minimizeComment(input: {subjectId: $id, classifier: OUTDATED}) { minimizedComment { isMinimized } } }' \
               > /dev/null || echo "::warning::Couldn't collapse comment $id."
+          done
+
+  # Resolving a review thread needs write access to the repository: with only pull-requests: write, GitHub answers
+  # "Resource not accessible by integration". The review job must not have it (Claude runs there), so resolving is
+  # its own job. It checks out nothing and runs no code from the PR, only gh and jq.
+  resolve-fixed:
+    needs: review
+    if: needs.review.outputs.fixed-threads != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Resolve findings Claude marked as fixed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+          NAME: ${{ github.event.repository.name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+          FIXED: ${{ needs.review.outputs.fixed-threads }}
+        run: |
+          set -euo pipefail
+          # Read the open Claude findings again here: only those threads can be resolved, whatever was passed in.
+          open=$(gh api graphql -F owner="$OWNER" -F name="$NAME" -F pr="$PR" -f query='
+            query($owner: String!, $name: String!, $pr: Int!) {
+              repository(owner: $owner, name: $name) {
+                pullRequest(number: $pr) {
+                  reviewThreads(first: 100) {
+                    nodes { id isResolved comments(first: 1) { nodes { databaseId author { login } } } }
+                  }
+                }
+              }
+            }' --jq '[.data.repository.pullRequest.reviewThreads.nodes[]
+                      | select(.isResolved | not)
+                      | select(.comments.nodes[0].author.login == "claude")
+                      | {thread_id: .id, comment_id: .comments.nodes[0].databaseId}]')
+          for thread_id in $FIXED; do
+            comment_id=$(jq -r --arg t "$thread_id" '.[] | select(.thread_id == $t) | .comment_id' <<< "$open")
+            if [ -z "$comment_id" ]; then
+              echo "::warning::Skipping $thread_id: it isn't one of the open Claude findings."
+              continue
+            fi
+            # Resolve first, so a failure doesn't leave a "Fixed in" reply on a thread that stays open.
+            gh api graphql -F id="$thread_id" \
+              -f query='mutation($id: ID!) { resolveReviewThread(input: {threadId: $id}) { thread { isResolved } } }' > /dev/null
+            gh api "repos/$REPO/pulls/$PR/comments/$comment_id/replies" \
+              -f body="Fixed in ${SHA:0:7}, checked by the Claude review on that commit." > /dev/null
+            echo "Resolved $thread_id"
           done
