@@ -29,7 +29,9 @@ Open http://localhost:5080 and drop in [`samples/sample-invoice-moonbeam.pdf`](s
 It is auto-approved in a few seconds. Upload it again and it is escalated as a duplicate.
 
 The web app seeds demo vendors, a purchase order and approval limits from
-[`samples/demo-data.json`](samples/demo-data.json) at startup.
+[`samples/demo-data.json`](samples/demo-data.json) at startup. Besides processing invoices, it has three read-only
+views of the audit log: a **review queue** of escalated invoices with their reasons, the **decision history**, and the
+**cost per run** (model calls, tokens, model time and cost, summed from the `model_calls` table).
 
 > Use synthetic invoices only. Google may use data sent to the free Gemini tier.
 
@@ -79,19 +81,22 @@ invoice has a cost cap and a time limit. Hitting either escalates the invoice.
 
 ## Accuracy
 
-An [eval set](evals/README.md) of 12 synthetic invoices covers clean invoices, a PNG image and every main escalation
-rule, including two prompt-injection attempts. Latest full run, on the first 11 cases, with Gemini 3.5 Flash-Lite
-([details](evals/results.md)):
+An [eval set](evals/README.md) of 20 synthetic invoices. Twelve are clean documents that each test one escalation rule,
+including two prompt-injection attempts. Eight are harder: a scanned PDF with no text layer, a blurry JPEG phone photo,
+German, French and Dutch invoices (local number and date formats, two VAT rates on one invoice), a messy layout, a
+two-page invoice and a German injection that the plain-code scan can't read. Latest full run with Gemini 3.5
+Flash-Lite ([details](evals/results.md)):
 
 | Measure | Score |
 | --- | --- |
-| Extracted fields correct | 225/225 (100%) |
-| Decision correct (approve or escalate) | 11/11 |
-| Decision and reason codes exactly right | 11/11 |
-| Model cost for the whole run | $0.023 |
+| Extracted fields correct | 555/555 (100%) |
+| Decision correct (approve or escalate) | 20/20 |
+| Decision and reason codes exactly right | 20/20 |
+| Model cost for the whole run | $0.072 |
 
-The set is small and the invoices are clean digital documents. It shows the pipeline works end to end, not how it does
-on messy real-world scans.
+Read this as "no failures found yet", not as "100 % accurate". It is one run, the set is small, and the scans and
+photo are generated: a light blur, skew and noise on a clean layout, not a crumpled, handwritten or half-cut real
+invoice. The next step is cases that are meant to break it.
 
 ## Guardrails
 
@@ -116,7 +121,7 @@ model SDKs and SQLite, and the three apps only wire things up. See [`docs/archit
 | --- | --- |
 | [`src/InvoiceGuard.Core`](src/InvoiceGuard.Core) | Domain, the extractor and verifier agents, plain-code checks, policy engine, pipeline. No SDKs, no database |
 | [`src/InvoiceGuard.Infrastructure`](src/InvoiceGuard.Infrastructure) | Gemini and Anthropic clients, SQLite PO database and audit log, shared settings and wiring |
-| [`src/InvoiceGuard.Web`](src/InvoiceGuard.Web) | Minimal API and a static page that streams progress while an invoice is processed |
+| [`src/InvoiceGuard.Web`](src/InvoiceGuard.Web) | Minimal API and a static page that streams progress while an invoice is processed, plus the review queue, decision history and cost views |
 | [`src/InvoiceGuard.Cli`](src/InvoiceGuard.Cli) | `seed`, `extract` and `process` for a file or a folder |
 | [`evals`](evals) | Labelled synthetic invoices, the eval runner and scorer, and the latest score |
 | [`tests`](tests) | One xUnit project per production project, with fake model clients and recorded responses |

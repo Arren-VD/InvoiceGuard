@@ -165,6 +165,7 @@ async function submit(event) {
     const result = await readStream(response);
     finishStages();
     render(result);
+    refreshQueueCount();
   } catch (error) {
     const reason = controller.signal.reason;
     $("status").textContent = reason === "cancelled"
@@ -207,3 +208,115 @@ fetch("/api/health").then((r) => r.json()).then((h) => {
     $("limit").textContent = `${Math.round(maxSecondsPerInvoice / 60)} minutes`;
   }
 }).catch(() => {});
+
+// The audit log views: review queue, decision history, cost per run. Read-only; every value goes into textContent.
+const when = (ts) => new Date(ts).toLocaleString();
+const usd = (n) => `$${Number(n).toFixed(4)}`;
+
+function row(cells) {
+  const tr = el("tr");
+  for (const cell of cells) {
+    if (cell instanceof Node) {
+      const td = el("td");
+      td.append(cell);
+      tr.append(td);
+    } else {
+      const [text, className] = Array.isArray(cell) ? cell : [cell];
+      tr.append(el("td", show(text), className));
+    }
+  }
+  return tr;
+}
+
+function reasonList(reasons) {
+  const ul = el("ul", null, "reasons compact");
+  for (const r of reasons) {
+    const li = el("li");
+    li.append(el("code", r.code), document.createTextNode(` ${r.message}`));
+    ul.append(li);
+  }
+  return ul;
+}
+
+function placeholder(tbody, columns, text) {
+  const td = el("td", text, "muted");
+  td.colSpan = columns;
+  const tr = el("tr");
+  tr.append(td);
+  tbody.replaceChildren(tr);
+}
+
+async function getJson(url) {
+  const response = await fetch(url, { headers: { Accept: "application/json" } });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null);
+    throw new Error(problem?.detail ?? `The server answered ${response.status}.`);
+  }
+  return response.json();
+}
+
+async function loadInto(tbody, columns, url, toRow, empty) {
+  placeholder(tbody, columns, "Loading…");
+  try {
+    const items = await getJson(url);
+    if (items.length === 0) placeholder(tbody, columns, empty);
+    else tbody.replaceChildren(...items.map(toRow));
+    return items;
+  } catch (error) {
+    placeholder(tbody, columns, error.message);
+    return null;
+  }
+}
+
+const decisionLabel = (outcome) => (outcome === "AutoApproved" ? "Auto-approved" : "Escalated");
+
+function setQueueCount(count) {
+  $("queue-count").textContent = count > 0 ? String(count) : "";
+}
+
+async function refreshQueueCount() {
+  try {
+    setQueueCount((await getJson("/api/decisions?outcome=Escalated&limit=500")).length);
+  } catch {
+    setQueueCount(0);
+  }
+}
+
+const views = {
+  process: () => {},
+  queue: async () => {
+    const items = await loadInto($("queue-rows"), 6, "/api/decisions?outcome=Escalated&limit=500",
+      (d) => row([when(d.timestamp), d.fileName, d.vendorName, [d.invoiceNumber, "id"], [money(d.total), "n"], reasonList(d.reasons)]),
+      "Nothing to review: no invoice has been escalated yet.");
+    if (items) setQueueCount(items.length);
+  },
+  history: () => loadInto($("history-rows"), 7, "/api/decisions?limit=200",
+    (d) => row([when(d.timestamp), d.fileName, d.vendorName, [d.invoiceNumber, "id"], [money(d.total), "n"],
+      [decisionLabel(d.outcome), d.outcome === "AutoApproved" ? "ok" : "escalated"], [usd(d.costUsd), "n"]]),
+    "No decisions yet. Process an invoice first."),
+  costs: async () => {
+    const runs = await loadInto($("cost-rows"), 8, "/api/runs?limit=200",
+      (r) => row([when(r.startedAt), r.fileName ?? "(no decision)", r.outcome ? decisionLabel(r.outcome) : "",
+        r.models.join(", "), [r.calls, "n"], [`${r.inputTokens} / ${r.outputTokens}`, "n"],
+        [`${(r.latencyMs / 1000).toFixed(1)} s`, "n"], [usd(r.costUsd), "n"]]),
+      "No model calls yet.");
+    const total = (runs ?? []).reduce((sum, r) => sum + Number(r.costUsd), 0);
+    $("cost-summary").textContent = runs && runs.length
+      ? `${runs.length} runs, ${usd(total)} in total, ${usd(total / runs.length)} per run on average.`
+      : "";
+  },
+};
+
+function selectTab(name) {
+  for (const key of Object.keys(views)) {
+    const selected = key === name;
+    $(`tab-${key}`).setAttribute("aria-selected", String(selected));
+    $(`panel-${key}`).hidden = !selected;
+  }
+  views[name]();
+}
+
+for (const key of Object.keys(views)) {
+  $(`tab-${key}`).addEventListener("click", () => selectTab(key));
+}
+refreshQueueCount();

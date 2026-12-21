@@ -26,9 +26,9 @@ leak into the domain by accident: the compiler would refuse it.
 
 | Project | Responsibility | Depends on |
 | --- | --- | --- |
-| `InvoiceGuard.Core` | Domain records, the two agents, plain-code checks, `PolicyEngine`, `InvoicePipeline`, and the interfaces it needs (`IModelClient`, `IPoDatabase`, `IAuditLog`) | nothing |
+| `InvoiceGuard.Core` | Domain records, the two agents, plain-code checks, `PolicyEngine`, `InvoicePipeline`, and the interfaces it needs (`IModelClient`, `IPoDatabase`, `IAuditLog`, `IAuditQueries`) | nothing |
 | `InvoiceGuard.Infrastructure` | `GeminiModelClient`, `AnthropicModelClient`, `SqlitePoDatabase`, `SqliteAuditLog`, the shared `invoiceguard.json` and `AddInvoiceGuard()`, the one place everything is wired | Core, the SDKs, SQLite |
-| `InvoiceGuard.Web` | Upload endpoint that streams progress as NDJSON, health endpoint, static page, security headers | Infrastructure |
+| `InvoiceGuard.Web` | Upload endpoint that streams progress as NDJSON, read-only audit endpoints (review queue, decision history, cost per run), health endpoint, static page, security headers | Infrastructure |
 | `InvoiceGuard.Cli` | `seed`, `extract` and `process` for a file or a folder; JSON to stdout, progress to stderr | Infrastructure |
 | `InvoiceGuard.Evals` | Runs the labelled invoices through the real pipeline and scores them | Infrastructure |
 
@@ -49,7 +49,7 @@ Core is grouped by feature. Each folder is a namespace.
 | `Policy/` | `PolicyEngine`, the only code that makes a `Decision` (ARC-5) |
 | `Email/` | `VendorEmailDrafter`: a fixed template per reason code, never sent |
 | `Pipeline/` | `InvoicePipeline`, the fixed flow and the per-invoice error boundary |
-| `Data/`, `Audit/` | The `IPoDatabase` and `IAuditLog` interfaces that Infrastructure implements |
+| `Data/`, `Audit/` | The `IPoDatabase` interface, and the audit log: `IAuditLog` (write) and `IAuditQueries` (read, for review screens), all implemented in Infrastructure |
 
 ## One invoice, step by step
 
@@ -102,7 +102,12 @@ One SQLite file (`DatabasePath`, default `invoiceguard.db`) holds:
 - **Reference data:** `vendors`, `purchase_orders`, `purchase_order_lines` and `approval_limits`. The pipeline reads
   them for every invoice. They are only written by `seed`.
 - **Audit log:** `model_calls` (model, tokens, latency, estimated cost and outcome of every call) and `decisions`.
-  Triggers make both tables append-only (DAT-4). `decisions` is also read for the duplicate-invoice check.
+  Triggers make both tables append-only (DAT-4). `decisions` is also read for the duplicate-invoice check, and with
+  the extracted vendor name, invoice number and total it feeds the web UI's review queue and decision history;
+  `model_calls` summed per run gives the cost report.
+
+Schema changes are ordered steps after the original `CREATE TABLE`s, never edits of them (DAT-2), so an older
+database file upgrades in place when the app opens it.
 
 Money is stored as invariant-culture text, so a `decimal` round-trips exactly (MON-6). All SQL is parameterised.
 

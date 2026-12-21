@@ -11,61 +11,93 @@
     <h1>InvoiceGuard</h1>
     <p class="tagline">Upload an invoice. Two AI agents extract and check it; plain code decides.</p>
     <p class="model" id="model"></p>
+    <nav class="tabs" role="tablist" aria-label="Views">
+      <button type="button" role="tab" id="tab-process" aria-controls="panel-process" aria-selected="true">Process an invoice</button>
+      <button type="button" role="tab" id="tab-queue" aria-controls="panel-queue" aria-selected="false">Review queue <span class="badge" id="queue-count"></span></button>
+      <button type="button" role="tab" id="tab-history" aria-controls="panel-history" aria-selected="false">Decision history</button>
+      <button type="button" role="tab" id="tab-costs" aria-controls="panel-costs" aria-selected="false">Cost per run</button>
+    </nav>
   </header>
 
   <main>
-    <form id="upload">
-      <label class="drop" id="drop">
-        <input type="file" id="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" required>
-        <span id="drop-text">Drop a PDF or image here, or click to choose</span>
-      </label>
-      <button type="submit" id="submit">Process invoice</button>
-      <p class="note">Synthetic invoices only: the free model tier may keep what you upload.</p>
-    </form>
+    <section id="panel-process" role="tabpanel" aria-labelledby="tab-process">
+      <form id="upload">
+        <label class="drop" id="drop">
+          <input type="file" id="file" name="file" accept=".pdf,.png,.jpg,.jpeg,.webp,.gif" required>
+          <span id="drop-text">Drop a PDF or image here, or click to choose</span>
+        </label>
+        <button type="submit" id="submit">Process invoice</button>
+        <p class="note">Synthetic invoices only: the free model tier may keep what you upload.</p>
+      </form>
 
-    <div id="progress" hidden>
-      <ol class="stages" id="stages"></ol>
-      <p class="muted"><span id="elapsed">0 s</span> · <span id="spent">$0.0000</span> spent so far.
-        A busy model API can take a minute per call; the run stops itself after <span id="limit">a few minutes</span>.</p>
-      <button type="button" id="cancel" class="secondary">Cancel</button>
-    </div>
-
-    <p id="status" role="status"></p>
-
-    <section id="result" hidden>
-      <div class="decision" id="decision"></div>
-      <ul class="reasons" id="reasons"></ul>
-
-      <div class="grid">
-        <article>
-          <h2>Extracted fields</h2>
-          <dl id="fields"></dl>
-        </article>
-        <article>
-          <h2>Run</h2>
-          <dl id="run"></dl>
-        </article>
+      <div id="progress" hidden>
+        <ol class="stages" id="stages"></ol>
+        <p class="muted"><span id="elapsed">0 s</span> · <span id="spent">$0.0000</span> spent so far.
+          A busy model API can take a minute per call; the run stops itself after <span id="limit">a few minutes</span>.</p>
+        <button type="button" id="cancel" class="secondary">Cancel</button>
       </div>
 
-      <article id="lines-box">
-        <h2>Line items</h2>
-        <table>
-          <thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>VAT</th><th>Line total</th></tr></thead>
-          <tbody id="lines"></tbody>
-        </table>
-      </article>
+      <p id="status" role="status"></p>
 
-      <article>
-        <h2>Verification issues</h2>
-        <ul class="issues" id="issues"></ul>
-      </article>
+      <section id="result" hidden>
+        <div class="decision" id="decision"></div>
+        <ul class="reasons" id="reasons"></ul>
 
-      <article id="email-box" hidden>
-        <h2>Draft email to the vendor <span class="muted">(not sent)</span></h2>
-        <p class="muted" id="email-to"></p>
-        <p><strong id="email-subject"></strong></p>
-        <pre id="email-body"></pre>
-      </article>
+        <div class="grid">
+          <article>
+            <h2>Extracted fields</h2>
+            <dl id="fields"></dl>
+          </article>
+          <article>
+            <h2>Run</h2>
+            <dl id="run"></dl>
+          </article>
+        </div>
+
+        <article id="lines-box">
+          <h2>Line items</h2>
+          <table>
+            <thead><tr><th>Description</th><th>Qty</th><th>Unit price</th><th>VAT</th><th>Line total</th></tr></thead>
+            <tbody id="lines"></tbody>
+          </table>
+        </article>
+
+        <article>
+          <h2>Verification issues</h2>
+          <ul class="issues" id="issues"></ul>
+        </article>
+
+        <article id="email-box" hidden>
+          <h2>Draft email to the vendor <span class="muted">(not sent)</span></h2>
+          <p class="muted" id="email-to"></p>
+          <p><strong id="email-subject"></strong></p>
+          <pre id="email-body"></pre>
+        </article>
+      </section>
+    </section>
+
+    <section id="panel-queue" role="tabpanel" aria-labelledby="tab-queue" hidden>
+      <p class="muted">Escalated invoices, newest first. Each needs a person to look at the reasons and decide.</p>
+      <table class="audit">
+        <thead><tr><th>When</th><th>File</th><th>Vendor</th><th>Invoice no.</th><th class="n">Total</th><th>Why</th></tr></thead>
+        <tbody id="queue-rows"></tbody>
+      </table>
+    </section>
+
+    <section id="panel-history" role="tabpanel" aria-labelledby="tab-history" hidden>
+      <p class="muted">Every decision in the audit log, newest first. The log is append-only.</p>
+      <table class="audit">
+        <thead><tr><th>When</th><th>File</th><th>Vendor</th><th>Invoice no.</th><th class="n">Total</th><th>Decision</th><th class="n">Cost</th></tr></thead>
+        <tbody id="history-rows"></tbody>
+      </table>
+    </section>
+
+    <section id="panel-costs" role="tabpanel" aria-labelledby="tab-costs" hidden>
+      <p id="cost-summary"></p>
+      <table class="audit">
+        <thead><tr><th>When</th><th>File</th><th>Decision</th><th>Model</th><th class="n">Calls</th><th class="n">Tokens in / out</th><th class="n">Model time</th><th class="n">Cost</th></tr></thead>
+        <tbody id="cost-rows"></tbody>
+      </table>
     </section>
   </main>
 

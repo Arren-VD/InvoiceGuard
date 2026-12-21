@@ -125,6 +125,31 @@ public class InvoicePipelineTests
     }
 
     [Fact]
+    public async Task ProcessAsync_Approval_AuditRowCarriesExtractedVendorNameAndTotal()
+    {
+        var h = Happy();
+
+        await h.RunAsync();
+
+        var row = Assert.Single(h.Audit.Decisions);
+        Assert.Equal("Acme BV", row.VendorName);
+        Assert.Equal(new Money(121m, "EUR"), row.Total);
+    }
+
+    [Fact]
+    public async Task ProcessAsync_ExtractionFails_AuditRowHasNullVendorNameAndTotal()
+    {
+        var h = new Harness();
+        h.ExtractorReplies.Enqueue("{ nope");
+
+        await h.RunAsync();
+
+        var row = Assert.Single(h.Audit.Decisions);
+        Assert.Null(row.VendorName);
+        Assert.Null(row.Total);
+    }
+
+    [Fact]
     public async Task ProcessAsync_EveryModelCall_WritesAnAuditRow()
     {
         var h = Happy();
