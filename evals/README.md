@@ -28,7 +28,7 @@ Every invoice is invented: the vendors, VAT ids, addresses and amounts are fake,
 - **Fields:** each header field (10) and each line item field (5 per line) of the extraction is compared with the
   labelled invoice. Text ignores case and extra spaces, VAT ids ignore spacing, and amounts must match exactly. A
   field the invoice doesn't show must be extracted as `null`, so a guess counts as wrong. The code is in
-  [`EvalScorer`](../src/InvoiceGuard.Core/Evals/EvalScorer.cs).
+  [`EvalScorer`](InvoiceGuard.Evals/Scoring/EvalScorer.cs).
 - **Decision:** approve or escalate, as expected.
 - **Reason codes:** the decision is right and its reason codes are exactly the expected set.
 
