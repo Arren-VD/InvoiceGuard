@@ -1,3 +1,4 @@
+using InvoiceGuard.Core.Contracts;
 using InvoiceGuard.Core.Domain;
 using InvoiceGuard.Core.Extraction;
 using InvoiceGuard.Core.Verification;
@@ -36,6 +37,7 @@ public static class PolicyEngine
         AddVerificationReasons(input.Verification, Add);
         AddVendorAndPoReasons(input, invoice, Add);
         AddAmountReasons(input, invoice, Add);
+        AddContractReasons(input.ContractCheck, Add);
 
         if (input.IsDuplicate)
             Add(ReasonCode.DuplicateInvoice, $"Invoice {invoice.InvoiceNumber} from this vendor was already approved.");
@@ -131,6 +133,28 @@ public static class PolicyEngine
             add(ReasonCode.NoApprovalLimit, $"The auto-approve limit is in {limit.Currency}, not {total.Currency}.");
         else if (total.Amount > limit.Amount)
             add(ReasonCode.OverApprovalLimit, $"The total {total} is above the auto-approve limit of {limit}.");
+    }
+
+    /// <summary>Every finding that does not comply escalates, with its citation, so a reviewer can check the clause.</summary>
+    private static void AddContractReasons(ContractCheckOutcome? check, Action<ReasonCode, string> add)
+    {
+        if (check is null)
+            return;
+        if (check.Status != ContractCheckStatus.Completed)
+        {
+            add(check.Status switch
+            {
+                ContractCheckStatus.CostCapReached => ReasonCode.CostCapReached,
+                ContractCheckStatus.DailyLimitReached => ReasonCode.DailyLimitReached,
+                _ => ReasonCode.ContractCheckIncomplete,
+            },
+                $"The contract-terms check did not complete: {Sentence(check.Error ?? "unknown error")}");
+        }
+
+        foreach (var finding in check.Violations)
+            add(ReasonCode.ContractTermsViolation,
+                $"{finding.InvoiceField} ({Shorten(finding.InvoiceValue)}) breaks {finding.ClauseId}, " +
+                $"\"{Shorten(finding.Quote)}\": {Sentence(Shorten(finding.Explanation))}");
     }
 
     private static Decision Escalated(List<DecisionReason> reasons) => new(DecisionOutcome.Escalated, reasons);

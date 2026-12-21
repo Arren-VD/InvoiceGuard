@@ -5,6 +5,7 @@ using InvoiceGuard.Core.Cost;
 using InvoiceGuard.Core.Domain;
 using InvoiceGuard.Core.Extraction;
 using InvoiceGuard.Core.Pipeline;
+using InvoiceGuard.Core.Retrieval;
 using InvoiceGuard.Infrastructure;
 using InvoiceGuard.Infrastructure.Sqlite;
 using Microsoft.Extensions.Configuration;
@@ -14,19 +15,21 @@ using Microsoft.Extensions.DependencyInjection;
 //   process <file-or-folder>  extract, verify and decide (auto-approve or escalate) for every invoice
 //   extract <file-or-folder>  extraction only
 //   seed <json-file>          load vendors, POs and auto-approve limits into the database
+//   ingest <folder>           index the contracts and policies in a folder for the contract-terms check
 // Credentials are read by the provider's SDK, never by this program: GEMINI_API_KEY for "gemini",
 // `ant auth login` or ANTHROPIC_API_KEY for "anthropic".
 // Config: invoiceguard.json (in InvoiceGuard.Infrastructure), overridable with InvoiceGuard__* environment variables.
 
 const int ExitOk = 0, ExitFailed = 1, ExitUsage = 2, ExitCancelled = 130;
 
-if (args.Length != 2 || args[0] is not ("process" or "extract" or "seed"))
+if (args.Length != 2 || args[0] is not ("process" or "extract" or "seed" or "ingest"))
 {
     Console.Error.WriteLine("""
         Usage:
           InvoiceGuard.Cli process <invoice-file-or-folder>
           InvoiceGuard.Cli extract <invoice-file-or-folder>
           InvoiceGuard.Cli seed <seed-data.json>
+          InvoiceGuard.Cli ingest <knowledge-folder>
         """);
     return ExitUsage;
 }
@@ -57,16 +60,44 @@ if (command == "seed")
 }
 
 InvoicePipeline pipeline;
+InvoiceGuardOptions options;
 try
 {
     pipeline = services.GetRequiredService<InvoicePipeline>();
+    options = services.GetRequiredService<InvoiceGuardOptions>();
 }
 catch (InvalidOperationException ex)
 {
     Console.Error.WriteLine($"InvoiceGuard can't start: {ex.Message}");
     return ExitUsage;
 }
-var options = services.GetRequiredService<InvoiceGuardOptions>();
+
+if (command == "ingest")
+{
+    if (options.Retrieval is null)
+    {
+        Console.Error.WriteLine("Ingestion needs the 'Retrieval' section in invoiceguard.json.");
+        return ExitUsage;
+    }
+    IReadOnlyList<KnowledgeDocument> documents;
+    try
+    {
+        documents = await KnowledgeFolder.LoadAsync(target, cancellationToken);
+    }
+    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or FormatException)
+    {
+        Console.Error.WriteLine($"Can't read the knowledge folder: {ex.Message}");
+        return ExitFailed;
+    }
+    var report = await services.GetRequiredService<KnowledgeIngester>()
+        .IngestAsync(InvoiceRun.Start(options), documents, cancellationToken);
+    Console.Error.WriteLine($"Indexed {documents.Count} documents: {report.Added} added, {report.Updated} updated, " +
+                            $"{report.Unchanged} unchanged, {report.Removed} removed ({report.Clauses} clauses written).");
+    foreach (var error in report.Errors)
+        Console.Error.WriteLine($"  Not indexed: {error}");
+    return report.Succeeded ? ExitOk : ExitFailed;
+}
+
 var extractor = services.GetRequiredService<InvoiceExtractor>();
 var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
 {

@@ -9,7 +9,8 @@ namespace InvoiceGuard.Evals.Scoring;
 internal static class EvalReport
 {
     public static string Build(
-        InvoiceGuardOptions options, DateTimeOffset started, IReadOnlyList<EvalCaseScore> scores, EvalSummary summary)
+        InvoiceGuardOptions options, DateTimeOffset started, IReadOnlyList<EvalCaseScore> scores, EvalSummary summary,
+        ContractSummary contract)
     {
         var c = CultureInfo.InvariantCulture;
         var sb = new StringBuilder();
@@ -23,6 +24,9 @@ internal static class EvalReport
         sb.AppendLine(c, $"| Extracted fields correct | {summary.FieldsCorrect}/{summary.FieldsTotal} ({summary.FieldAccuracy:P1}) |");
         sb.AppendLine(c, $"| Decision correct (approve or escalate) | {summary.DecisionsCorrect}/{summary.Cases} |");
         sb.AppendLine(c, $"| Decision and reason codes exactly right | {summary.ReasonsCorrect}/{summary.Cases} |");
+        sb.AppendLine(c, $"| Contract check: findings grounded in a retrieved clause and quoted verbatim (faithfulness) | {Share(contract.Faithfulness)} of {contract.Findings} |");
+        sb.AppendLine(c, $"| Contract check: violations citing the expected section (citation accuracy) | {Share(contract.CitationAccuracy)} |");
+        sb.AppendLine(c, $"| Contract check: expected section retrieved (context recall) | {Share(contract.ContextRecall)} |");
         sb.AppendLine(c, $"| Model cost for the run | ${summary.CostUsd:0.0000} |");
         sb.AppendLine();
         sb.AppendLine("| Invoice | Fields | Expected | Actual | |");
@@ -48,6 +52,9 @@ internal static class EvalReport
 
     private static string Outcome(DecisionOutcome outcome, IReadOnlyList<ReasonCode> reasons) =>
         reasons.Count == 0 ? outcome.ToString() : $"{outcome}: {string.Join(", ", reasons)}";
+
+    private static string Share(double? value) =>
+        value is { } v ? v.ToString("P0", CultureInfo.InvariantCulture) : "n/a";
 
     private static string Cell(string? value) => value is null ? "null" : value.Replace("|", "\\|", StringComparison.Ordinal);
 }

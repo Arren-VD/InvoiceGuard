@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Pipeline;
+using InvoiceGuard.Core.Retrieval;
 using InvoiceGuard.Infrastructure;
 using InvoiceGuard.Infrastructure.Sqlite;
 using InvoiceGuard.Web;
@@ -40,6 +41,12 @@ if (web.SeedDataPath is { Length: > 0 } seedPath)
 {
     await DemoData.SeedAsync(app.Services.GetRequiredService<SqlitePoDatabase>(),
         Path.Combine(app.Environment.ContentRootPath, seedPath), app.Logger);
+}
+
+if (options.Retrieval is not null && web.KnowledgePath is { Length: > 0 } knowledgePath)
+{
+    await DemoData.IngestAsync(app.Services.GetRequiredService<KnowledgeIngester>(), options,
+        Path.Combine(app.Environment.ContentRootPath, knowledgePath), app.Logger);
 }
 
 app.UseSecurityHeaders();

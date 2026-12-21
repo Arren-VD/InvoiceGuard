@@ -1,4 +1,5 @@
 using System.Globalization;
+using InvoiceGuard.Core.Contracts;
 using InvoiceGuard.Core.Domain;
 using InvoiceGuard.Core.Pipeline;
 
@@ -7,11 +8,13 @@ namespace InvoiceGuard.Evals.Scoring;
 /// <summary>The labelled answer for one eval invoice: what extraction should return and what the policy should decide.</summary>
 /// <param name="File">The invoice file name, next to the expectation file.</param>
 /// <param name="ReasonCodes">The reason codes expected, compared as a set. Empty for an auto-approval.</param>
+/// <param name="ContractCitations">The sections a correct contract check cites for its violations; null when none.</param>
 public sealed record EvalExpectation(
     string File,
     DecisionOutcome Decision,
     IReadOnlyList<ReasonCode> ReasonCodes,
-    Invoice Invoice);
+    Invoice Invoice,
+    IReadOnlyList<CitedSection>? ContractCitations = null);
 
 /// <summary>One compared field. Values are formatted for a report, with invariant culture.</summary>
 public sealed record FieldCheck(string Field, bool Correct, string? Expected, string? Actual);
@@ -24,7 +27,8 @@ public sealed record EvalCaseScore(
     DecisionOutcome ActualDecision,
     IReadOnlyList<ReasonCode> ExpectedReasons,
     IReadOnlyList<ReasonCode> ActualReasons,
-    decimal CostUsd)
+    decimal CostUsd,
+    ContractScore? Contract = null)
 {
     public int FieldsCorrect => Fields.Count(f => f.Correct);
 
@@ -32,6 +36,42 @@ public sealed record EvalCaseScore(
 
     /// <summary>True when the outcome is right and the reason codes match the expected set exactly.</summary>
     public bool ReasonsCorrect => DecisionCorrect && ExpectedReasons.ToHashSet().SetEquals(ActualReasons);
+}
+
+/// <summary>
+/// How the contract-terms check did on one invoice; null when it didn't run.
+/// </summary>
+/// <param name="Findings">Every finding the check reported, complying or not.</param>
+/// <param name="GroundedFindings">
+/// Findings whose cited clause was among the clauses the check was given and whose quote is in that clause: checked
+/// here again, independently of the parser that should already enforce it (faithfulness).
+/// </param>
+/// <param name="CitingExpected">Violations that cite one of the expected sections (citation accuracy).</param>
+/// <param name="ExpectedRetrieved">
+/// Whether any expected section was among the clauses the check read (context recall); null without expected citations.
+/// </param>
+public sealed record ContractScore(int Findings, int GroundedFindings, int Violations, int CitingExpected,
+    bool? ExpectedRetrieved);
+
+/// <summary>The contract check's scores summed over a run.</summary>
+/// <param name="Faithfulness">Grounded findings as a share of all findings; null when there were none.</param>
+/// <param name="CitationAccuracy">Violations citing an expected section, over violations in labelled cases; null for none.</param>
+/// <param name="ContextRecall">Labelled cases whose expected section was retrieved, over labelled cases; null for none.</param>
+public sealed record ContractSummary(int Checks, int Findings, double? Faithfulness, double? CitationAccuracy,
+    double? ContextRecall)
+{
+    public static ContractSummary From(IReadOnlyCollection<EvalCaseScore> scores)
+    {
+        ArgumentNullException.ThrowIfNull(scores);
+        var checks = scores.Select(s => s.Contract).OfType<ContractScore>().ToList();
+        var labelled = checks.Where(c => c.ExpectedRetrieved is not null).ToList();
+        var findings = checks.Sum(c => c.Findings);
+        var violations = labelled.Sum(c => c.Violations);
+        return new(checks.Count, findings,
+            findings == 0 ? null : (double)checks.Sum(c => c.GroundedFindings) / findings,
+            violations == 0 ? null : (double)labelled.Sum(c => c.CitingExpected) / violations,
+            labelled.Count == 0 ? null : (double)labelled.Count(c => c.ExpectedRetrieved == true) / labelled.Count);
+    }
 }
 
 /// <summary>Totals over an eval run.</summary>
@@ -79,7 +119,23 @@ public static class EvalScorer
             actual.Decision.Outcome,
             expected.ReasonCodes,
             [.. actual.Decision.Reasons.Select(r => r.Code).Distinct()],
-            actual.CostUsd);
+            actual.CostUsd,
+            actual.ContractCheck is { } check ? ScoreContract(check, expected.ContractCitations) : null);
+    }
+
+    /// <summary>Faithfulness and citation scores for one contract check. Pure, like the rest of the scorer.</summary>
+    public static ContractScore ScoreContract(ContractCheckOutcome check, IReadOnlyList<CitedSection>? expected)
+    {
+        ArgumentNullException.ThrowIfNull(check);
+        var clauses = check.Clauses.ToDictionary(c => c.ClauseId, StringComparer.Ordinal);
+        var grounded = check.Findings.Count(f => clauses.TryGetValue(f.ClauseId, out var clause)
+            && NormaliseText(f.Quote) is { } quote
+            && (NormaliseText(clause.Text) ?? "").Contains(quote, StringComparison.OrdinalIgnoreCase));
+        var violations = check.Violations;
+        var citingExpected = expected is null ? 0 : violations.Count(v =>
+            clauses.TryGetValue(v.ClauseId, out var clause) && expected.Any(e => e.Matches(clause)));
+        bool? retrieved = expected is null ? null : check.Clauses.Any(c => expected.Any(e => e.Matches(c)));
+        return new ContractScore(check.Findings.Count, grounded, violations.Count, citingExpected, retrieved);
     }
 
     /// <summary>Compares every header field and every line item field. A null <paramref name="actual"/> gets every field wrong.</summary>

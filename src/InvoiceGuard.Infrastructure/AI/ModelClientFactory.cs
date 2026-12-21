@@ -25,17 +25,39 @@ public static class ModelClientFactory
             : null;
     }
 
+    /// <summary>
+    /// The embedding client from config <c>Retrieval:EmbeddingProvider</c>, or null when retrieval is off. Throws like
+    /// <see cref="Create(InvoiceGuardOptions)"/>.
+    /// </summary>
+    public static IEmbeddingClient? CreateEmbeddingClient(InvoiceGuardOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        if (options.Retrieval is not { } retrieval)
+            return null;
+        var timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+        return Start<IEmbeddingClient>(retrieval.EmbeddingProvider, () => retrieval.EmbeddingProvider switch
+        {
+            RetrievalSettings.GeminiEmbeddingProvider => new GeminiEmbeddingClient(timeout),
+            _ => throw new InvalidOperationException($"Unknown embedding provider '{retrieval.EmbeddingProvider}'."),
+        });
+    }
+
     private static IModelClient Create(string provider, InvoiceGuardOptions options)
     {
         var timeout = TimeSpan.FromSeconds(options.RequestTimeoutSeconds);
+        return Start<IModelClient>(provider, () => provider switch
+        {
+            InvoiceGuardOptions.GeminiProvider => new GeminiModelClient(timeout),
+            InvoiceGuardOptions.AnthropicProvider => new AnthropicModelClient(timeout),
+            _ => throw new InvalidOperationException($"Unknown provider '{provider}'."),
+        });
+    }
+
+    private static T Start<T>(string provider, Func<T> create)
+    {
         try
         {
-            return provider switch
-            {
-                InvoiceGuardOptions.GeminiProvider => new GeminiModelClient(timeout),
-                InvoiceGuardOptions.AnthropicProvider => new AnthropicModelClient(timeout),
-                _ => throw new InvalidOperationException($"Unknown provider '{provider}'."),
-            };
+            return create();
         }
         catch (ArgumentException ex)
         {

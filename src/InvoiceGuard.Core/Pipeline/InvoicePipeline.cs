@@ -1,4 +1,5 @@
 using InvoiceGuard.Core.Audit;
+using InvoiceGuard.Core.Contracts;
 using InvoiceGuard.Core.Cost;
 using InvoiceGuard.Core.Data;
 using InvoiceGuard.Core.Domain;
@@ -11,16 +12,20 @@ namespace InvoiceGuard.Core.Pipeline;
 
 /// <summary>
 /// The fixed pipeline (ARC-4): extract, verify, at most one re-extraction (and its verification) when the
-/// verifier finds mismatches, then <see cref="PolicyEngine"/> decides. Every decision goes to the audit log.
+/// verifier finds mismatches, then the contract-terms check (when one is configured), then <see cref="PolicyEngine"/>
+/// decides. The contract check only runs on an invoice that is cleanly verified and from a known vendor: anything
+/// else escalates already, so its calls would be spent for nothing. Every decision goes to the audit log.
 /// Anything that goes wrong escalates the invoice (ERR-4); this method is the per-invoice boundary (ERR-5).
 /// An invoice that runs past <see cref="InvoiceRun.TimeLimit"/> is stopped and escalated as <see cref="ReasonCode.TimedOut"/>.
 /// </summary>
+/// <param name="contractChecker">The contract-terms check; null when config <c>Retrieval</c> is not set.</param>
 public sealed class InvoicePipeline(
     InvoiceExtractor extractor,
     InvoiceVerifier verifier,
     IPoDatabase poDatabase,
     IAuditLog audit,
-    TimeProvider? clock = null)
+    TimeProvider? clock = null,
+    ContractTermsChecker? contractChecker = null)
 {
     private readonly TimeProvider _clock = clock ?? TimeProvider.System;
 
@@ -43,14 +48,22 @@ public sealed class InvoicePipeline(
         VerificationOutcome? verification = null;
         var reExtracted = false;
         Vendor? vendor = null;
+        ContractCheckOutcome? contractCheck = null;
         Decision decision;
         try
         {
             (extraction, verification, reExtracted, var suspicious) =
                 await ExtractAndVerifyAsync(run, document, progress, linked.Token);
-            progress?.Report(PipelineStage.Deciding);
             PolicyInput input;
             (input, vendor) = await BuildPolicyInputAsync(extraction, verification, suspicious, linked.Token);
+            contractCheck = await CheckContractAsync(run, input, progress, linked.Token);
+            if (contractCheck is not null)
+                input = input with
+                {
+                    ContractCheck = contractCheck,
+                    SuspiciousText = Distinct([.. input.SuspiciousText, .. contractCheck.SuspiciousText]),
+                };
+            progress?.Report(PipelineStage.Deciding);
             decision = PolicyEngine.Decide(input);
         }
         catch (OperationCanceledException) when (deadline.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
@@ -70,7 +83,7 @@ public sealed class InvoicePipeline(
         decision = await RecordAsync(run, document, extraction.Invoice, vendor, decision, cancellationToken);
         var email = VendorEmailDrafter.Draft(decision, extraction.Invoice, vendor);
         return new PipelineResult(run.RunId, document.FileName, extraction, verification, reExtracted, vendor,
-            decision, email, run.SpentUsd);
+            decision, email, run.SpentUsd, contractCheck);
     }
 
     private async Task<(ExtractionResult, VerificationOutcome?, bool, IReadOnlyList<string>)> ExtractAndVerifyAsync(
@@ -120,6 +133,21 @@ public sealed class InvoicePipeline(
             && await audit.HasAutoApprovedAsync(vendor.VendorId, invoice.InvoiceNumber, cancellationToken);
 
         return (new PolicyInput(extraction, verification, suspicious, po, vendor, limit, isDuplicate), vendor);
+    }
+
+    /// <summary>
+    /// Runs the contract-terms check when one is configured and the invoice could still be approved: extracted,
+    /// verified with no error, from a known vendor, and under its cost cap. Null when it doesn't run.
+    /// </summary>
+    private async Task<ContractCheckOutcome?> CheckContractAsync(InvoiceRun run, PolicyInput input,
+        IProgress<PipelineStage>? progress, CancellationToken cancellationToken)
+    {
+        if (contractChecker is null || input.Extraction.Invoice is not { } invoice || input.Vendor is not { } vendor
+            || input.Verification is not { Status: VerificationStatus.Completed } verification
+            || verification.Result.HasErrors || run.IsOverCap)
+            return null;
+        progress?.Report(PipelineStage.CheckingContract);
+        return await contractChecker.CheckAsync(run, invoice, vendor.VendorId, cancellationToken);
     }
 
     /// <summary>Writes the decision to the audit log. An approval that isn't on record becomes an escalation.</summary>

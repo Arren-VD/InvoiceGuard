@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using InvoiceGuard.Core.Retrieval;
 
 namespace InvoiceGuard.Core.AI;
 
@@ -30,4 +31,14 @@ internal static class PromptText
         text.Replace("&", "&amp;", StringComparison.Ordinal)
             .Replace("<", "&lt;", StringComparison.Ordinal)
             .Replace(">", "&gt;", StringComparison.Ordinal);
+
+    /// <summary>
+    /// A retrieved clause as a delimited block with its id, for the reranker and the contract check. Clause text comes
+    /// from documents someone else may have written, so it is escaped like invoice text, attributes included.
+    /// </summary>
+    public static string ClauseTag(Clause clause) =>
+        $"<clause id=\"{EscapeForAttribute(clause.ClauseId)}\" document=\"{EscapeForAttribute(clause.DocumentTitle)}\" " +
+        $"section=\"{EscapeForAttribute(clause.Section)}\">\n{EscapeForTag(clause.Text)}\n</clause>";
+
+    private static string EscapeForAttribute(string text) => EscapeForTag(text).Replace("\"", "&quot;", StringComparison.Ordinal);
 }

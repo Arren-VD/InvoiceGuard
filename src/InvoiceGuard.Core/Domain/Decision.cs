@@ -25,6 +25,10 @@ public enum ReasonCode
     NoApprovalLimit,
     OverApprovalLimit,
     DuplicateInvoice,
+    /// <summary>A term on the invoice (price, payment period, fee) breaks a cited clause of the contract or a policy.</summary>
+    ContractTermsViolation,
+    /// <summary>The contract-terms check could not run to the end (retrieval, reranking or the model call failed).</summary>
+    ContractCheckIncomplete,
     ProcessingError,
     /// <summary>The invoice ran past its time limit (config <c>MaxSecondsPerInvoice</c>), usually a slow model API.</summary>
     TimedOut,

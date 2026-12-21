@@ -18,6 +18,9 @@ public sealed class InvoiceGuardOptions
     /// <summary>The model that takes over when <see cref="Model"/> is unavailable; null for none.</summary>
     public FallbackModelSettings? Fallback { get; set; }
 
+    /// <summary>Retrieval over contracts and policies, and the contract-terms check; null to run without them.</summary>
+    public RetrievalSettings? Retrieval { get; set; }
+
     /// <summary>Stop and escalate an invoice once its model calls have cost this much.</summary>
     public decimal MaxCostPerInvoiceUsd { get; set; }
 
@@ -78,6 +81,7 @@ public sealed class InvoiceGuardOptions
         if (!Pricing.ContainsKey(Model))
             throw new InvalidOperationException($"Config 'Pricing' has no entry for model '{Model}'.");
         ValidateFallback();
+        Retrieval?.Validate(Pricing);
         foreach (var (model, price) in Pricing)
         {
             if (price is null || price.InputPerMTok < 0 || price.OutputPerMTok < 0

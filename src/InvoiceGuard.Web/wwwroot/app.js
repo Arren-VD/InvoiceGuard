@@ -88,6 +88,7 @@ const STAGE_LABELS = {
   Verifying: "Verifying",
   ReExtracting: "Re-extracting (verifier found mismatches)",
   ReVerifying: "Verifying again",
+  CheckingContract: "Checking contract terms",
   Deciding: "Deciding",
 };
 
