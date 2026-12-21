@@ -1,0 +1,30 @@
+namespace InvoiceGuard.Core.AI;
+
+/// <summary>How a call through <see cref="GuardedModelCaller"/> ended.</summary>
+public enum CallStatus
+{
+    /// <summary>The model returned a complete answer.</summary>
+    Completed,
+    /// <summary>The invoice had already reached its cost cap, so no call was made.</summary>
+    SkippedCostCap,
+    /// <summary>The model declined the request (stop reason "refusal").</summary>
+    Refused,
+    /// <summary>The answer was cut off by max_tokens.</summary>
+    Truncated,
+    /// <summary>The API call failed after the SDK's own retries.</summary>
+    ApiError,
+    /// <summary>
+    /// The model answered, but its audit row could not be written. Fails closed: the response is kept on the
+    /// result (it was paid for), but the invoice must be escalated because the call is not on record.
+    /// </summary>
+    AuditFailed,
+    /// <summary>
+    /// The model answered, but the call's cost could not be estimated (for example a pricing error). Fails
+    /// closed like <see cref="AuditFailed"/>: the response is kept, the audit row is still written, the invoice
+    /// must be escalated, and the run makes no further calls because its spend is unknown.
+    /// </summary>
+    CostUnknown,
+}
+
+/// <summary>What one guarded call returned. <see cref="Error"/> is a short message for people; null when completed.</summary>
+public sealed record CallResult(CallStatus Status, ModelResponse? Response, string? Error);

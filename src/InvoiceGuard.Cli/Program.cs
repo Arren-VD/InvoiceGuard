@@ -1,19 +1,24 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
-using InvoiceGuard.Core;
-using InvoiceGuard.Core.AI;
-using InvoiceGuard.Core.Audit;
+using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Cost;
-using InvoiceGuard.Core.Data;
+using InvoiceGuard.Core.Domain;
+using InvoiceGuard.Core.Extraction;
+using InvoiceGuard.Core.Pipeline;
+using InvoiceGuard.Infrastructure;
+using InvoiceGuard.Infrastructure.Sqlite;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 
-// Local runner.
+// Local runner. Results go to stdout as JSON, progress and errors to stderr (LOG-3).
 //   process <file-or-folder>  extract, verify and decide (auto-approve or escalate) for every invoice
 //   extract <file-or-folder>  extraction only
 //   seed <json-file>          load vendors, POs and auto-approve limits into the database
 // Credentials are read by the provider's SDK, never by this program: GEMINI_API_KEY for "gemini",
 // `ant auth login` or ANTHROPIC_API_KEY for "anthropic".
-// Config: appsettings.json, overridable with INVOICEGUARD__* environment variables.
+// Config: invoiceguard.json (in InvoiceGuard.Infrastructure), overridable with InvoiceGuard__* environment variables.
+
+const int ExitOk = 0, ExitFailed = 1, ExitUsage = 2, ExitCancelled = 130;
 
 if (args.Length != 2 || args[0] is not ("process" or "extract" or "seed"))
 {
@@ -23,22 +28,15 @@ if (args.Length != 2 || args[0] is not ("process" or "extract" or "seed"))
           InvoiceGuard.Cli extract <invoice-file-or-folder>
           InvoiceGuard.Cli seed <seed-data.json>
         """);
-    return 2;
+    return ExitUsage;
 }
 
-var config = new ConfigurationBuilder()
-    .SetBasePath(AppContext.BaseDirectory)
-    .AddJsonFile("appsettings.json", optional: false)
+var (command, target) = (args[0], args[1]);
+var configuration = new ConfigurationBuilder()
+    .AddInvoiceGuardSettings()
     .AddEnvironmentVariables()
-    .Build()
-    .GetSection("InvoiceGuard");
-
-var connectionString = $"Data Source={config["DatabasePath"] ?? "invoiceguard.db"}";
-var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
-{
-    WriteIndented = true,
-    Converters = { new JsonStringEnumConverter() },
-};
+    .Build();
+await using var services = new ServiceCollection().AddInvoiceGuard(configuration).BuildServiceProvider();
 
 // Ctrl+C stops the batch cleanly: the call in flight is cancelled and no further files are started.
 using var cts = new CancellationTokenSource();
@@ -49,55 +47,54 @@ Console.CancelKeyPress += (_, e) =>
 };
 var cancellationToken = cts.Token;
 
-if (args[0] == "seed")
+if (command == "seed")
 {
-    var seed = JsonSerializer.Deserialize<PoSeedData>(await File.ReadAllTextAsync(args[1], cancellationToken), json)
-               ?? throw new InvalidOperationException($"'{args[1]}' holds no seed data.");
-    await new SqlitePoDatabase(connectionString).SeedAsync(seed, cancellationToken);
+    var seed = await PoSeedData.LoadAsync(target, cancellationToken);
+    await services.GetRequiredService<SqlitePoDatabase>().SeedAsync(seed, cancellationToken);
     Console.Error.WriteLine($"Seeded {seed.Vendors.Count} vendors, {seed.PurchaseOrders.Count} POs and " +
                             $"{seed.AutoApproveLimits.Count} auto-approve limits.");
-    return 0;
+    return ExitOk;
 }
 
-var options = config.Get<InvoiceGuardOptions>() ?? throw new InvalidOperationException("Missing 'InvoiceGuard' config section.");
-
-var files = Directory.Exists(args[1])
-    ? Directory.EnumerateFiles(args[1]).Where(InvoiceDocument.IsSupported).Order().ToList()
-    : [args[1]];
-
-IModelClient modelClient;
+InvoicePipeline pipeline;
 try
 {
-    options.Validate();
-    modelClient = ModelClients.Create(options);
+    pipeline = services.GetRequiredService<InvoicePipeline>();
 }
 catch (InvalidOperationException ex)
 {
     Console.Error.WriteLine($"InvoiceGuard can't start: {ex.Message}");
-    return 2;
+    return ExitUsage;
 }
-var audit = new SqliteAuditLog(connectionString);
-var caller = new GuardedModelCaller(modelClient, audit, options);
-var extractor = new InvoiceExtractor(caller, options);
-var pipeline = new InvoicePipeline(extractor, new InvoiceVerifier(caller, options), new SqlitePoDatabase(connectionString), audit);
+var options = services.GetRequiredService<InvoiceGuardOptions>();
+var extractor = services.GetRequiredService<InvoiceExtractor>();
+var json = new JsonSerializerOptions(JsonSerializerDefaults.Web)
+{
+    WriteIndented = true,
+    Converters = { new JsonStringEnumConverter() },
+};
 
-var exitCode = 0;
+var files = Directory.Exists(target)
+    ? Directory.EnumerateFiles(target).Where(InvoiceDocument.IsSupported).Order(StringComparer.Ordinal).ToList()
+    : [target];
+
+var exitCode = ExitOk;
 foreach (var file in files)
 {
     if (cancellationToken.IsCancellationRequested)
     {
         Console.Error.WriteLine("Cancelled; remaining files were not processed.");
-        return 130;
+        return ExitCancelled;
     }
 
     var run = InvoiceRun.Start(options);
     try
     {
         var document = await InvoiceDocument.FromFileAsync(file, cancellationToken);
-        if (args[0] == "extract")
+        if (command == "extract")
         {
             var result = await extractor.ExtractAsync(run, document, cancellationToken: cancellationToken);
-            if (result.Status != ExtractionStatus.Succeeded) exitCode = 1;
+            if (result.Status != ExtractionStatus.Succeeded) exitCode = ExitFailed;
             Console.WriteLine(JsonSerializer.Serialize(
                 new { file = document.FileName, run.RunId, costUsd = run.SpentUsd, result }, json));
         }
@@ -113,19 +110,19 @@ foreach (var file in files)
     catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
     {
         Console.Error.WriteLine($"Cancelled while processing {Path.GetFileName(file)}; remaining files were not processed.");
-        return 130;
+        return ExitCancelled;
     }
     catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
     {
         // One unreadable file must not stop the rest of the batch.
         Console.Error.WriteLine($"Skipped {Path.GetFileName(file)}: {ex.Message}");
-        exitCode = 1;
+        exitCode = ExitFailed;
     }
     catch (Exception ex) when (ex is not OperationCanceledException)
     {
         // Per-file boundary (ERR-5): an unexpected error fails this invoice, not the rest of the batch.
         Console.Error.WriteLine($"Failed {Path.GetFileName(file)}: {ex.GetType().Name}: {ex.Message}");
-        exitCode = 1;
+        exitCode = ExitFailed;
     }
 }
 return exitCode;

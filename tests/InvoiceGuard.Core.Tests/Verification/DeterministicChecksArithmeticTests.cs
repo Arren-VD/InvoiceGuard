@@ -1,3 +1,4 @@
+using InvoiceGuard.Core.Domain;
 using InvoiceGuard.Core.Verification;
 
 namespace InvoiceGuard.Core.Tests.Verification;

@@ -1,3 +1,5 @@
+using InvoiceGuard.Core.Configuration;
+
 namespace InvoiceGuard.Core.Tests.Fixtures;
 
 public static class TestOptions

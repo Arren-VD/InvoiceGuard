@@ -1,4 +1,5 @@
 using InvoiceGuard.Core.AI;
+using InvoiceGuard.Core.Configuration;
 using InvoiceGuard.Core.Cost;
 using InvoiceGuard.Core.Tests.Fixtures;
 
