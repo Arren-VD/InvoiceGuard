@@ -6,9 +6,9 @@ namespace InvoiceGuard.Core.Configuration;
 /// </summary>
 public sealed class FallbackModelSettings
 {
-    /// <summary>"gemini", "anthropic" or "ollama".</summary>
+    /// <summary>"gemini" or "anthropic". It may be the main provider: a second Gemini model has its own free quota.</summary>
     public string Provider { get; set; } = "";
 
-    /// <summary>The fallback's model id. Needs its own <c>Pricing</c> entry (0 for a local model).</summary>
+    /// <summary>The fallback's model id. Needs its own <c>Pricing</c> entry.</summary>
     public string Model { get; set; } = "";
 }

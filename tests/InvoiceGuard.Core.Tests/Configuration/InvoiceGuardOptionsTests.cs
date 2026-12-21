@@ -239,16 +239,9 @@ public class InvoiceGuardOptionsTests
     }
 
     [Fact]
-    public void AllowedProviders_Always_ContainsExactlyAnthropicGeminiAndOllama()
+    public void AllowedProviders_Always_ContainsExactlyAnthropicAndGemini()
     {
-        Assert.Equal(["anthropic", "gemini", "ollama"], InvoiceGuardOptions.AllowedProviders.Order(StringComparer.Ordinal));
-    }
-
-    [Fact]
-    public void Validate_OllamaProvider_DoesNotThrow()
-    {
-        var o = TestOptions.Valid(); o.Provider = "ollama";
-        o.Validate();
+        Assert.Equal(["anthropic", "gemini"], InvoiceGuardOptions.AllowedProviders.Order(StringComparer.Ordinal));
     }
 
     [Fact]
@@ -286,7 +279,6 @@ public class InvoiceGuardOptionsTests
     [Theory]
     [InlineData("gemini", "big-model")]
     [InlineData("anthropic", "big-model")]
-    [InlineData("ollama", "big-model")]
     public void Validate_FallbackWithPricing_DoesNotThrow(string provider, string model)
     {
         var o = TestOptions.Valid();
@@ -342,53 +334,4 @@ public class InvoiceGuardOptionsTests
         var ex = Assert.Throws<InvalidOperationException>(o.Validate);
         Assert.Contains("unpriced", ex.Message);
     }
-
-    [Theory]
-    [InlineData("http://localhost:11434")]
-    [InlineData("http://127.0.0.1:11434")]
-    [InlineData("http://[::1]:11434")]
-    [InlineData("https://ollama.example.com")]
-    [InlineData("https://10.0.0.5:11434/base")]
-    public void Validate_OllamaProviderWithAllowedEndpoint_DoesNotThrow(string endpoint)
-    {
-        var o = TestOptions.Valid(); o.Provider = "ollama"; o.OllamaEndpoint = endpoint;
-        o.Validate();
-    }
-
-    [Theory]
-    [InlineData("http://ollama.example.com:11434")]
-    [InlineData("http://192.168.1.10:11434")]
-    [InlineData("ftp://localhost")]
-    [InlineData("localhost:11434")]
-    [InlineData("/relative")]
-    [InlineData("")]
-    [InlineData("http://user:pw@localhost:11434")]
-    [InlineData("https://user:pw@ollama.example.com")]
-    public void Validate_OllamaProviderWithBadEndpoint_ThrowsNamingSetting(string endpoint)
-    {
-        var o = TestOptions.Valid(); o.Provider = "ollama"; o.OllamaEndpoint = endpoint;
-        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
-        Assert.Contains("OllamaEndpoint", ex.Message);
-    }
-
-    [Fact]
-    public void Validate_OllamaFallbackWithBadEndpoint_Throws()
-    {
-        var o = TestOptions.Valid();
-        o.Fallback = new FallbackModelSettings { Provider = "ollama", Model = "big-model" };
-        o.OllamaEndpoint = "http://example.com";
-        var ex = Assert.Throws<InvalidOperationException>(o.Validate);
-        Assert.Contains("OllamaEndpoint", ex.Message);
-    }
-
-    [Fact]
-    public void Validate_NoOllamaInUse_IgnoresBadEndpoint()
-    {
-        var o = TestOptions.Valid(); o.OllamaEndpoint = "not a url";
-        o.Validate();
-    }
-
-    [Fact]
-    public void OllamaEndpoint_Default_IsLocalhost11434() =>
-        Assert.Equal("http://localhost:11434", new InvoiceGuardOptions().OllamaEndpoint);
 }

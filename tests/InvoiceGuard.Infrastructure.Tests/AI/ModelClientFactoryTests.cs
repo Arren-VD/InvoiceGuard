@@ -37,25 +37,16 @@ public class ModelClientFactoryTests
     }
 
     [Fact]
-    public void CreateFallback_OllamaFallback_ReturnsOllamaClientWithConfiguredModel()
+    public void CreateFallback_AnthropicFallback_ReturnsAnthropicClientWithConfiguredModel()
     {
         var options = TestOptions.Valid();
-        options.Fallback = new FallbackModelSettings { Provider = "ollama", Model = "big-model" };
+        options.Fallback = new FallbackModelSettings { Provider = "anthropic", Model = "big-model" };
 
         var fallback = ModelClientFactory.CreateFallback(options);
 
         Assert.NotNull(fallback);
         Assert.Equal("big-model", fallback.Model);
-        Assert.IsType<OllamaModelClient>(fallback.Client);
-    }
-
-    [Fact]
-    public void Create_OllamaProvider_ReturnsOllamaClient()
-    {
-        var options = TestOptions.Valid();
-        options.Provider = "ollama";
-
-        Assert.IsType<OllamaModelClient>(ModelClientFactory.Create(options));
+        Assert.IsType<AnthropicModelClient>(fallback.Client);
     }
 
     [Fact]
@@ -68,11 +59,4 @@ public class ModelClientFactoryTests
 
         Assert.Contains("mystery", ex.Message);
     }
-
-    [Theory]
-    [InlineData("http://localhost:11434", "http://localhost:11434/")]
-    [InlineData("http://localhost:11434/", "http://localhost:11434/")]
-    [InlineData("https://host.example/ollama", "https://host.example/ollama/")]
-    public void OllamaBaseAddress_Endpoint_EndsWithSlash(string endpoint, string expected) =>
-        Assert.Equal(expected, ModelClientFactory.OllamaBaseAddress(endpoint).ToString());
 }

@@ -5,15 +5,11 @@ public sealed class InvoiceGuardOptions
 {
     public const string AnthropicProvider = "anthropic";
     public const string GeminiProvider = "gemini";
-    public const string OllamaProvider = "ollama";
 
     public static readonly IReadOnlySet<string> AllowedProviders =
-        new HashSet<string>([AnthropicProvider, GeminiProvider, OllamaProvider], StringComparer.Ordinal);
+        new HashSet<string>([AnthropicProvider, GeminiProvider], StringComparer.Ordinal);
 
-    /// <summary>
-    /// Which model API serves the product's calls: "anthropic", "gemini" or "ollama" (a local model). Infrastructure
-    /// picks the client from it.
-    /// </summary>
+    /// <summary>Which model API serves the product's calls: "anthropic" or "gemini". Infrastructure picks the client from it.</summary>
     public string Provider { get; set; } = "";
 
     /// <summary>Model id for all model calls. Comes from config, never from a literal in code.</summary>
@@ -21,12 +17,6 @@ public sealed class InvoiceGuardOptions
 
     /// <summary>The model that takes over when <see cref="Model"/> is unavailable; null for none.</summary>
     public FallbackModelSettings? Fallback { get; set; }
-
-    /// <summary>
-    /// Base URL of the Ollama server, used when <see cref="Provider"/> or the fallback is "ollama". Invoices are sent
-    /// there, so plain http is allowed only to this machine (loopback); anything else must be https.
-    /// </summary>
-    public string OllamaEndpoint { get; set; } = "http://localhost:11434";
 
     /// <summary>Stop and escalate an invoice once its model calls have cost this much.</summary>
     public decimal MaxCostPerInvoiceUsd { get; set; }
@@ -88,8 +78,6 @@ public sealed class InvoiceGuardOptions
         if (!Pricing.ContainsKey(Model))
             throw new InvalidOperationException($"Config 'Pricing' has no entry for model '{Model}'.");
         ValidateFallback();
-        if (Provider == OllamaProvider || Fallback?.Provider == OllamaProvider)
-            ValidateOllamaEndpoint();
         foreach (var (model, price) in Pricing)
         {
             if (price is null || price.InputPerMTok < 0 || price.OutputPerMTok < 0
@@ -111,15 +99,5 @@ public sealed class InvoiceGuardOptions
             throw new InvalidOperationException("Config 'Fallback' must name a different model than 'Model'.");
         if (!Pricing.ContainsKey(Fallback.Model))
             throw new InvalidOperationException($"Config 'Pricing' has no entry for fallback model '{Fallback.Model}'.");
-    }
-
-    private void ValidateOllamaEndpoint()
-    {
-        if (!Uri.TryCreate(OllamaEndpoint, UriKind.Absolute, out var uri)
-            || !(uri.Scheme == Uri.UriSchemeHttps || (uri.Scheme == Uri.UriSchemeHttp && uri.IsLoopback))
-            || !string.IsNullOrEmpty(uri.UserInfo))
-            throw new InvalidOperationException(
-                "Config 'OllamaEndpoint' must be an http URL on this machine (such as http://localhost:11434) " +
-                "or an https URL, without a user name or password.");
     }
 }

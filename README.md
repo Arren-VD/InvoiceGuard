@@ -47,11 +47,11 @@ To use Claude instead of Gemini, set `"Provider": "anthropic"` and a Claude mode
 and set `ANTHROPIC_API_KEY`.
 
 When the Gemini free quota runs out, a fallback model can take over. Add a `Fallback` section to
-`invoiceguard.json` with another provider or model, for example a local [Ollama](https://ollama.com) vision model
-(`ollama pull qwen3-vl:8b`, it reads images but not PDFs) or a second Gemini model with its own quota:
+`invoiceguard.json` with another provider or model, for example a second Gemini model with its own free quota
+(it needs an entry in `Pricing` too):
 
 ```json
-"Fallback": { "Provider": "ollama", "Model": "qwen3-vl:8b" }
+"Fallback": { "Provider": "gemini", "Model": "gemini-3.8-flash" }
 ```
 
 ## How it works
@@ -129,7 +129,7 @@ model SDKs and SQLite, and the three apps only wire things up. See [`docs/archit
 | Path | What it is |
 | --- | --- |
 | [`src/InvoiceGuard.Core`](src/InvoiceGuard.Core) | Domain, the extractor and verifier agents, plain-code checks, policy engine, pipeline. No SDKs, no database |
-| [`src/InvoiceGuard.Infrastructure`](src/InvoiceGuard.Infrastructure) | Gemini, Anthropic and Ollama clients, SQLite PO database and audit log, shared settings and wiring |
+| [`src/InvoiceGuard.Infrastructure`](src/InvoiceGuard.Infrastructure) | Gemini and Anthropic clients, SQLite PO database and audit log, shared settings and wiring |
 | [`src/InvoiceGuard.Web`](src/InvoiceGuard.Web) | Minimal API and a static page that streams progress while an invoice is processed, plus the review queue, decision history and cost views |
 | [`src/InvoiceGuard.Cli`](src/InvoiceGuard.Cli) | `seed`, `extract` and `process` for a file or a folder |
 | [`evals`](evals) | Labelled synthetic invoices, the eval runner and scorer, and the latest score |

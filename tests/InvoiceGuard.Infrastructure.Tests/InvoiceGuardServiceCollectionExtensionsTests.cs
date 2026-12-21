@@ -227,8 +227,7 @@ public class InvoiceGuardServiceCollectionExtensionsTests : IDisposable
     public void Resolve_FallbackConfigured_BuildsGuardedModelCaller()
     {
         var settings = ValidSettings();
-        settings["InvoiceGuard:Provider"] = "ollama";
-        settings["InvoiceGuard:Fallback:Provider"] = "ollama";
+        settings["InvoiceGuard:Fallback:Provider"] = "anthropic";
         settings["InvoiceGuard:Fallback:Model"] = "big-model";
         settings["InvoiceGuard:Pricing:big-model:InputPerMTok"] = "0";
         settings["InvoiceGuard:Pricing:big-model:OutputPerMTok"] = "0";

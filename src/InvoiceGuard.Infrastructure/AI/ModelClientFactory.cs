@@ -34,7 +34,6 @@ public static class ModelClientFactory
             {
                 InvoiceGuardOptions.GeminiProvider => new GeminiModelClient(timeout),
                 InvoiceGuardOptions.AnthropicProvider => new AnthropicModelClient(timeout),
-                InvoiceGuardOptions.OllamaProvider => new OllamaModelClient(OllamaBaseAddress(options.OllamaEndpoint), timeout),
                 _ => throw new InvalidOperationException($"Unknown provider '{provider}'."),
             };
         }
@@ -47,8 +46,4 @@ public static class ModelClientFactory
                 $"`setx {variable} \"your-key\"`), then open a new terminal or restart Visual Studio so it sees it.", ex);
         }
     }
-
-    /// <summary>The endpoint with a trailing slash, so "api/chat" is added to its path instead of replacing the last part.</summary>
-    internal static Uri OllamaBaseAddress(string endpoint) =>
-        new(endpoint.EndsWith('/') ? endpoint : endpoint + "/", UriKind.Absolute);
 }

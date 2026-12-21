@@ -13,7 +13,7 @@ flowchart TB
         cli[InvoiceGuard.Cli<br/>seed, extract, process]
         evals[InvoiceGuard.Evals<br/>eval runner + scorer]
     end
-    infra[InvoiceGuard.Infrastructure<br/>Gemini, Anthropic and Ollama clients,<br/>SQLite stores, AddInvoiceGuard]
+    infra[InvoiceGuard.Infrastructure<br/>Gemini and Anthropic clients,<br/>SQLite stores, AddInvoiceGuard]
     core[InvoiceGuard.Core<br/>domain, agents, rules, pipeline<br/>no package references]
     web --> infra
     cli --> infra
@@ -27,7 +27,7 @@ leak into the domain by accident: the compiler would refuse it.
 | Project | Responsibility | Depends on |
 | --- | --- | --- |
 | `InvoiceGuard.Core` | Domain records, the two agents, plain-code checks, `PolicyEngine`, `InvoicePipeline`, and the interfaces it needs (`IModelClient`, `IPoDatabase`, `IAuditLog`, `IAuditQueries`) | nothing |
-| `InvoiceGuard.Infrastructure` | `GeminiModelClient`, `AnthropicModelClient`, `OllamaModelClient`, `SqlitePoDatabase`, `SqliteAuditLog`, the shared `invoiceguard.json` and `AddInvoiceGuard()`, the one place everything is wired | Core, the SDKs, SQLite |
+| `InvoiceGuard.Infrastructure` | `GeminiModelClient`, `AnthropicModelClient`, `SqlitePoDatabase`, `SqliteAuditLog`, the shared `invoiceguard.json` and `AddInvoiceGuard()`, the one place everything is wired | Core, the SDKs, SQLite |
 | `InvoiceGuard.Web` | Upload endpoint that streams progress as NDJSON, read-only audit endpoints (review queue, decision history, cost per run), health endpoint, static page, security headers | Infrastructure |
 | `InvoiceGuard.Cli` | `seed`, `extract` and `process` for a file or a folder; JSON to stdout, progress to stderr | Infrastructure |
 | `InvoiceGuard.Evals` | Runs the labelled invoices through the real pipeline and scores them | Infrastructure |
@@ -117,7 +117,7 @@ Money is stored as invariant-culture text, so a `decimal` round-trips exactly (M
 
 `src/InvoiceGuard.Infrastructure/invoiceguard.json` is the one settings file: provider, model, token budgets,
 effort, cost cap, daily limits (`MaxDailyCostUsd`, `MaxDailyModelCalls`, per UTC day), time limits, amount
-tolerance, the optional `Fallback` model, `OllamaEndpoint` and model prices. It is copied next to every host. A host's own
+tolerance, the optional `Fallback` model and model prices. It is copied next to every host. A host's own
 `appsettings.json` (only the web app has one, for its URL and upload limit) and `InvoiceGuard__*` environment
 variables override it.
 
